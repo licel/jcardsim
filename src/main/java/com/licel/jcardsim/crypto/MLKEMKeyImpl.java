@@ -1,0 +1,94 @@
+/*
+ * Copyright 2015-present Licel Corporation.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *      http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.licel.jcardsim.crypto;
+
+import java.security.SecureRandom;
+import java.util.Arrays;
+import javacard.security.CryptoException;
+import org.bouncycastle.crypto.KeyGenerationParameters;
+import org.bouncycastle.crypto.params.MLKEMParameters;
+
+/** Common state for internal, persistent ML-KEM key objects. */
+abstract class MLKEMKeyImpl extends KeyImpl {
+    // Kept internal until the preview constants are added to the 3.0.5 API.
+    static final byte TYPE_ML_KEM = 0x2C;
+
+    enum ParameterSet {
+        ML_KEM_512 (MLKEMParameters.ml_kem_512,   512,  800, 1632),
+        ML_KEM_768 (MLKEMParameters.ml_kem_768,   768, 1184, 2400),
+        ML_KEM_1024(MLKEMParameters.ml_kem_1024, 1024, 1568, 3168);
+
+        final MLKEMParameters bc;
+        final short size;
+        final short publicBytes;
+        final short privateBytes;
+
+        ParameterSet(MLKEMParameters bc, int size, int publicBytes, int privateBytes) {
+            this.bc = bc;
+            this.size = (short) size;
+            this.publicBytes = (short) publicBytes;
+            this.privateBytes = (short) privateBytes;
+        }
+    }
+
+    final ParameterSet set;
+    private final short encodingLength;
+    private final ByteContainer material = new ByteContainer();
+
+    MLKEMKeyImpl(ParameterSet set, short encodingLength) {
+        this.type = TYPE_ML_KEM;
+        this.size = set.size;
+        this.set = set;
+        this.encodingLength = encodingLength;
+    }
+
+    @Override public final boolean isInitialized() { return material.isInitialized(); }
+    @Override public final void clearKey() { material.clear(); }
+    public final short getEncodingLength() { return encodingLength; }
+
+    public final short getEncoded(byte[] out, short offset) {
+        // ByteContainer returns a count. Java Card EncodableKey returns the next offset.
+        return (short) (offset + material.getBytes(out, offset));
+    }
+
+    public final void setEncoded(byte[] in, short offset, short length) {
+        if (length != encodingLength) throw new CryptoException(CryptoException.ILLEGAL_VALUE);
+        if (offset < 0 || offset > in.length - length) throw new ArrayIndexOutOfBoundsException();
+        byte[] candidate = Arrays.copyOfRange(in, offset, offset + length);
+        try {
+            validateEncoding(candidate);
+            material.setBytes(candidate);
+        } catch (IllegalArgumentException e) {
+            throw new CryptoException(CryptoException.ILLEGAL_VALUE);
+        } finally {
+            Arrays.fill(candidate, (byte) 0);
+        }
+    }
+
+    abstract void validateEncoding(byte[] candidate);
+
+    final byte[] copyEncoding() {
+        if (!isInitialized()) throw new CryptoException(CryptoException.UNINITIALIZED_KEY);
+        byte[] bytes = new byte[encodingLength];
+        material.getBytes(bytes, (short) 0);
+        return bytes;
+    }
+
+    @Override public final KeyGenerationParameters getKeyGenerationParameters(SecureRandom random) {
+        // Step 1 imports keys only. Keep the existing KeyPairImpl path closed.
+        throw new CryptoException(CryptoException.NO_SUCH_ALGORITHM);
+    }
+}
