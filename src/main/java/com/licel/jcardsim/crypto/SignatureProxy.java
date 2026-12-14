@@ -1,5 +1,5 @@
 /*
- * Copyright 2015 Licel Corporation.
+ * Copyright 2015-present Licel Corporation.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -23,6 +23,9 @@ import javacard.security.Signature;
  * @see Signature
  */
 public class SignatureProxy {
+    // The Preview cipher identifier is absent from the Java Card 3.0.5 API.
+    static final byte PREVIEW_SIG_CIPHER_ML_DSA = 0x15;
+
     /**
      * Creates a <code>Signature</code> object instance of the selected algorithm.
      * @param algorithm the desired Signature algorithm. Valid codes listed in
@@ -128,6 +131,7 @@ public class SignatureProxy {
             case Signature.SIG_CIPHER_DSA:
             case Signature.SIG_CIPHER_ECDSA:
             case Signature.SIG_CIPHER_ECDSA_PLAIN:
+            case PREVIEW_SIG_CIPHER_ML_DSA:
                 instance = new AsymmetricSignatureImpl(messageDigestAlgorithm, cipherAlgorithm, paddingAlgorithm);
                 break;
 

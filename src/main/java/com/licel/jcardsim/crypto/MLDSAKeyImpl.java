@@ -28,22 +28,25 @@ abstract class MLDSAKeyImpl extends KeyImpl implements EncodableKeyProxy {
     static final byte TYPE_ML_DSA = 0x2D;
 
     public enum ParameterSet {
-        ML_DSA_44(NamedParameterSpecProxy.PREVIEW_ML_DSA_44, MLDSAParameters.ml_dsa_44, 44, 1312, 2560),
-        ML_DSA_65(NamedParameterSpecProxy.PREVIEW_ML_DSA_65, MLDSAParameters.ml_dsa_65, 65, 1952, 4032),
-        ML_DSA_87(NamedParameterSpecProxy.PREVIEW_ML_DSA_87, MLDSAParameters.ml_dsa_87, 87, 2592, 4896);
+        ML_DSA_44(NamedParameterSpecProxy.PREVIEW_ML_DSA_44, MLDSAParameters.ml_dsa_44, 44, 1312, 2560, 2420),
+        ML_DSA_65(NamedParameterSpecProxy.PREVIEW_ML_DSA_65, MLDSAParameters.ml_dsa_65, 65, 1952, 4032, 3309),
+        ML_DSA_87(NamedParameterSpecProxy.PREVIEW_ML_DSA_87, MLDSAParameters.ml_dsa_87, 87, 2592, 4896, 4627);
 
         final MLDSAParameters bc;
         final short name;
         final short size;
         final short publicBytes;
         final short privateBytes;
+        final short signatureBytes;
 
-        ParameterSet(short name, MLDSAParameters bc, int size, int publicBytes, int privateBytes) {
+        ParameterSet(short name, MLDSAParameters bc, int size, int publicBytes, int privateBytes,
+                     int signatureBytes) {
             this.name = name;
             this.bc = bc;
             this.size = (short) size;
             this.publicBytes = (short) publicBytes;
             this.privateBytes = (short) privateBytes;
+            this.signatureBytes = (short) signatureBytes;
         }
 
         // The transformed factory runs in javacardx.security.pqc.

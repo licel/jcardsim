@@ -1,5 +1,5 @@
 /*
- * Copyright 2011 Licel LLC.
+ * Copyright 2011-present Licel LLC.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -182,6 +182,13 @@ public class AsymmetricSignatureImpl extends Signature implements SignatureMessa
         this.cipherAlgorithm = cipherAlgorithm;
         this.paddingAlgorithm = paddingAlgorithm;
         isRecovery = false;
+        if (cipherAlgorithm == SignatureProxy.PREVIEW_SIG_CIPHER_ML_DSA) {
+            if (messageDigestAlgorithm != MessageDigest.ALG_NULL || paddingAlgorithm != Cipher.PAD_NULL) {
+                CryptoException.throwIt(CryptoException.NO_SUCH_ALGORITHM);
+            }
+            engine = new MLDSASigner();
+            return;
+        }
         if (isRawECDSAWithoutHash()) {
             engine = new DSADigestSigner(new ECDSASigner(), new BouncyCastlePrecomputedOrDigestProxy(new NullDigest()));
             return;
@@ -289,6 +296,16 @@ public class AsymmetricSignatureImpl extends Signature implements SignatureMessa
         if (!(theKey instanceof KeyWithParameters)) {
             CryptoException.throwIt(CryptoException.ILLEGAL_VALUE);
         }
+        if (engine instanceof MLDSASigner) {
+            boolean validKey = (theMode == MODE_SIGN && theKey instanceof MLDSAPrivateKeyImpl)
+                    || (theMode == MODE_VERIFY && theKey instanceof MLDSAPublicKeyImpl);
+            if (!validKey) {
+                CryptoException.throwIt(CryptoException.ILLEGAL_VALUE);
+            }
+            if (theMode == MODE_SIGN && ((MLDSAPrivateKeyImpl) theKey).isSeed()) {
+                CryptoException.throwIt(CryptoException.ILLEGAL_USE);
+            }
+        }
         
         
         if((engine instanceof ISO9796d2Signer) || (theMode != MODE_SIGN)) {
@@ -313,6 +330,9 @@ public class AsymmetricSignatureImpl extends Signature implements SignatureMessa
         }
         if (!key.isInitialized()) {
             CryptoException.throwIt(CryptoException.UNINITIALIZED_KEY);
+        }
+        if (engine instanceof MLDSASigner) {
+            return ((MLDSAKeyImpl) key).set.signatureBytes;
         }
         if (isRawECDSAWithoutHash()) {
             return getECDSASignatureLength();
@@ -362,6 +382,9 @@ public class AsymmetricSignatureImpl extends Signature implements SignatureMessa
         if (!isInitialized) {
             CryptoException.throwIt(CryptoException.INVALID_INIT);
         }
+        if (key instanceof MLDSAKeyImpl && !key.isInitialized()) {
+            CryptoException.throwIt(CryptoException.UNINITIALIZED_KEY);
+        }
         engine.update(inBuff, inOffset, inLength);
     }
 
@@ -371,6 +394,12 @@ public class AsymmetricSignatureImpl extends Signature implements SignatureMessa
         }
         if (!isInitialized) {
             CryptoException.throwIt(CryptoException.INVALID_INIT);
+        }
+        if (key instanceof MLDSAPublicKeyImpl) {
+            CryptoException.throwIt(CryptoException.INVALID_INIT);
+        }
+        if (key instanceof MLDSAKeyImpl && !key.isInitialized()) {
+            CryptoException.throwIt(CryptoException.UNINITIALIZED_KEY);
         }
         engine.update(inBuff, inOffset, inLength);
         byte[] sig;
@@ -394,6 +423,12 @@ public class AsymmetricSignatureImpl extends Signature implements SignatureMessa
         }
         if (!isInitialized) {
             CryptoException.throwIt(CryptoException.INVALID_INIT);
+        }
+        if (key instanceof MLDSAPrivateKeyImpl) {
+            CryptoException.throwIt(CryptoException.INVALID_INIT);
+        }
+        if (key instanceof MLDSAKeyImpl && !key.isInitialized()) {
+            CryptoException.throwIt(CryptoException.UNINITIALIZED_KEY);
         }
         engine.update(inBuff, inOffset, inLength);
         byte[] sig = new byte[sigLength];
@@ -493,6 +528,9 @@ public class AsymmetricSignatureImpl extends Signature implements SignatureMessa
     }
 
     public void setInitialDigest(byte[] bytes, short s, short s1, byte[] bytes1, short s2, short s3) throws CryptoException {
+        if (engine instanceof MLDSASigner) {
+            CryptoException.throwIt(CryptoException.ILLEGAL_USE);
+        }
         throw new UnsupportedOperationException("Not supported yet."); 
     }
 
