@@ -15,15 +15,19 @@
  */
 package com.licel.jcardsim.crypto;
 
+import javacard.framework.JCSystem;
 import javacard.security.CryptoException;
-import javacard.security.PublicKey;
 import org.bouncycastle.crypto.CipherParameters;
 import org.bouncycastle.crypto.params.MLDSAPublicKeyParameters;
 
 /** Stores the raw ML-DSA verification key pk. */
-final class MLDSAPublicKeyImpl extends MLDSAKeyImpl implements PublicKey {
+final class MLDSAPublicKeyImpl extends MLDSAKeyImpl implements MLDSAPublicKeyProxy {
     MLDSAPublicKeyImpl(ParameterSet set) {
-        super(set, set.publicBytes);
+        this(set, JCSystem.MEMORY_TYPE_PERSISTENT);
+    }
+
+    MLDSAPublicKeyImpl(ParameterSet set, byte memory) {
+        super(set, set.publicBytes, memory);
     }
 
     @Override

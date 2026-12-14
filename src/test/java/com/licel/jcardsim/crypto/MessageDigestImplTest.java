@@ -1,5 +1,5 @@
 /*
- * Copyright 2011 Licel LLC.
+ * Copyright 2011-present Licel LLC.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -20,6 +20,7 @@ import java.security.SecureRandom;
 
 import com.licel.jcardsim.utils.ByteUtil;
 import javacard.framework.Util;
+import javacard.security.CryptoException;
 import javacard.security.InitializedMessageDigest;
 import javacard.security.MessageDigest;
 import junit.framework.TestCase;
@@ -205,6 +206,20 @@ public class MessageDigestImplTest extends TestCase {
         testEngineDoUpdateFinal(engineSHA256, Hex.decode(MESSAGE2), Hex.decode(MD_2_NXP_SHA256));
     }
     
+    public void testUnsupportedIntermediateDigestPreservesState() {
+        byte[] message = Hex.decode(MESSAGE1);
+        byte[] result = new byte[engineSHA256.getLength()];
+        engineSHA256.update(message, (short) 0, (short) 1);
+        try {
+            engineSHA256.doIntermediateMessageDigest(result, (short) 0);
+            fail("Intermediate digests are unsupported");
+        } catch (CryptoException e) {
+            assertEquals(CryptoException.ILLEGAL_USE, e.getReason());
+        }
+        engineSHA256.doFinal(message, (short) 1, (short) (message.length - 1), result, (short) 0);
+        assertTrue(Arrays.areEqual(Hex.decode(MD_1_NXP_SHA256), result));
+    }
+
     /**
      * Test SHA384 algorithm with card response
      */

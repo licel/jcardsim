@@ -1,5 +1,5 @@
 /*
- * Copyright 2015 Licel Corporation.
+ * Copyright 2015-present Licel Corporation.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -19,6 +19,10 @@ import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.DirectoryStream;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.HashMap;
 import java.util.Iterator;
 import java.util.Map;
@@ -65,9 +69,12 @@ public class JavaCardApiProcessor {
         proxyClass(buildDir, "com.licel.jcardsim.framework.OwnerPINProxy", "javacard.framework.OwnerPIN", false);
         proxyClass(buildDir, "com.licel.jcardsim.crypto.ChecksumProxy", "javacard.security.Checksum", true);
         proxyClass(buildDir, "com.licel.jcardsim.crypto.CipherProxy", "javacardx.crypto.Cipher", true);
-        proxyClass(buildDir, "com.licel.jcardsim.crypto.KeyAgreementProxy", "javacard.security.KeyAgreement", true);
+        bindKeyAgreement(buildDir.toPath());
         proxyClass(buildDir, "com.licel.jcardsim.crypto.KeyPairProxy", "javacard.security.KeyPair", false);
         proxyClass(buildDir, "com.licel.jcardsim.crypto.KeyBuilderProxy", "javacard.security.KeyBuilder", true);
+        if (new File(buildDir, "javacardx/security/pqc/PQCKeyFactory.class").isFile()) {
+            bindPQCKeys(buildDir);
+        }
         proxyClass(buildDir, "com.licel.jcardsim.crypto.MessageDigestProxy", "javacard.security.MessageDigest", true);
         proxyClass(buildDir, "com.licel.jcardsim.crypto.RandomDataProxy", "javacard.security.RandomData", true);
         proxyClass(buildDir, "com.licel.jcardsim.crypto.SignatureProxy", "javacard.security.Signature", true);
@@ -80,6 +87,109 @@ public class JavaCardApiProcessor {
         proxyExceptionClass(buildDir, "javacardx.biometry.BioException");
         proxyExceptionClass(buildDir, "javacardx.framework.string.StringException");
 
+    }
+
+    /**
+     * javac cannot instantiate the abstract implementation. Emit the factory
+     * after checking all abstract methods against the selected SDK.
+     */
+    private static void bindKeyAgreement(Path root) throws IOException {
+        Path apiPath = root.resolve("javacard/security/KeyAgreement.class");
+        Path implPath = root.resolve("com/licel/jcardsim/crypto/KeyAgreementImpl.class");
+        ClassNode api = new ClassNode();
+        ClassNode impl = new ClassNode();
+        new ClassReader(Files.readAllBytes(apiPath)).accept(api, 0);
+        new ClassReader(Files.readAllBytes(implPath)).accept(impl, 0);
+
+        for (MethodNode method : api.methods) {
+            if ((method.access & Opcodes.ACC_ABSTRACT) == 0) {
+                continue;
+            }
+            if (impl.methods.stream().anyMatch(m -> m.name.equals(method.name) && m.desc.equals(method.desc)
+                    && (m.access & (Opcodes.ACC_PUBLIC | Opcodes.ACC_ABSTRACT | Opcodes.ACC_STATIC)) == Opcodes.ACC_PUBLIC)) {
+                continue;
+            }
+            if (!method.name.equals("init") || !method.desc.equals(
+                    "(Ljavacard/security/PrivateKey;Ljavacard/security/AlgorithmParameterSpec;)V")) {
+                throw new IOException("Missing KeyAgreementImpl method " + method.name + method.desc);
+            }
+
+            // The implemented agreements do not support an explicit parameter spec.
+            MethodVisitor init = impl.visitMethod(Opcodes.ACC_PUBLIC, method.name, method.desc,
+                    method.signature, method.exceptions.toArray(new String[0]));
+            init.visitCode();
+            init.visitFieldInsn(Opcodes.GETSTATIC, "javacard/security/CryptoException", "ILLEGAL_USE", "S");
+            init.visitMethodInsn(Opcodes.INVOKESTATIC, "javacard/security/CryptoException", "throwIt", "(S)V", false);
+            init.visitInsn(Opcodes.RETURN);
+            init.visitMaxs(1, 3);
+            init.visitEnd();
+        }
+        impl.access &= ~Opcodes.ACC_ABSTRACT;
+
+        MethodNode factory = api.methods.stream()
+                .filter(m -> m.name.equals("getInstance") && m.desc.equals("(BZ)Ljavacard/security/KeyAgreement;"))
+                .findFirst().orElseThrow(() -> new IOException("Missing KeyAgreement.getInstance(byte, boolean)"));
+        // Preserve the SDK declaration and replace its stub with new KeyAgreementImpl(algorithm).
+        factory.instructions.clear();
+        factory.tryCatchBlocks.clear();
+        factory.localVariables = null;
+        factory.visitTypeInsn(Opcodes.NEW, impl.name);
+        factory.visitInsn(Opcodes.DUP);
+        factory.visitVarInsn(Opcodes.ILOAD, 0);
+        factory.visitMethodInsn(Opcodes.INVOKESPECIAL, impl.name, "<init>", "(B)V", false);
+        factory.visitInsn(Opcodes.ARETURN);
+        factory.visitMaxs(3, 2);
+
+        ClassWriter implWriter = new ClassWriter(0);
+        impl.accept(implWriter);
+        ClassWriter apiWriter = new ClassWriter(0);
+        api.accept(apiWriter);
+        Files.write(implPath, implWriter.toByteArray());
+        Files.write(apiPath, apiWriter.toByteArray());
+    }
+
+    private static void bindPQCKeys(File buildDir) throws IOException {
+        Path root = buildDir.toPath();
+        String crypto = "com/licel/jcardsim/crypto/";
+        Map<String, String> interfaces = new HashMap<>();
+        for (String name : new String[]{"EncodableKey", "MLKEMPublicKey", "MLKEMPrivateKey",
+                "MLDSAPublicKey", "MLDSAPrivateKey"}) {
+            String target = "javacardx/security/pqc/" + name;
+            if (!Files.isRegularFile(root.resolve(target + ".class"))) {
+                throw new IOException("Missing Preview API interface " + target);
+            }
+            interfaces.put(crypto + name + "Proxy", target);
+        }
+
+        proxyClass(buildDir, "com.licel.jcardsim.crypto.NamedParameterSpecProxy", "javacard.security.NamedParameterSpec", false);
+        proxyClass(buildDir, "com.licel.jcardsim.crypto.PQCKeyFactoryProxy", "javacardx.security.pqc.PQCKeyFactory", false);
+
+        // Keep the SDK interfaces intact. Remap consumers, including the return
+        // descriptor and getInstance() call in each getParams() implementation.
+        Map<String, String> types = new HashMap<>(interfaces);
+        types.put(crypto + "NamedParameterSpecProxy", "javacard/security/NamedParameterSpec");
+        types.put(crypto + "PQCKeyFactoryProxy", "javacardx/security/pqc/PQCKeyFactory");
+        SimpleRemapper mapper = new SimpleRemapper(types);
+        try (DirectoryStream<Path> classes = Files.newDirectoryStream(root.resolve(crypto), "*.class")) {
+            for (Path file : classes) {
+                byte[] bytes = Files.readAllBytes(file);
+                // Internal names are ASCII. Include unused constant-pool references
+                // left behind by javac when it inlines the parameter identifiers.
+                String contents = new String(bytes, StandardCharsets.ISO_8859_1);
+                if (types.keySet().stream().noneMatch(contents::contains)) {
+                    continue;
+                }
+                ClassReader reader = new ClassReader(bytes);
+                if (!interfaces.containsKey(reader.getClassName())) {
+                    ClassWriter writer = new ClassWriter(0);
+                    reader.accept(new ClassRemapper(writer, mapper), 0);
+                    Files.write(file, writer.toByteArray());
+                }
+            }
+        }
+        for (String proxy : interfaces.keySet()) {
+            Files.delete(root.resolve(proxy + ".class"));
+        }
     }
 
     public static void proxyClass(File buildDir, String proxyClassFile, String targetClassFile, boolean skipConstructor) throws IOException {

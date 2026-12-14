@@ -17,14 +17,14 @@ package com.licel.jcardsim.crypto;
 
 import java.util.Arrays;
 import java.util.Objects;
+import javacard.framework.JCSystem;
 import javacard.security.CryptoException;
-import javacard.security.PrivateKey;
 import org.bouncycastle.crypto.CipherParameters;
 import org.bouncycastle.crypto.digests.SHAKEDigest;
 import org.bouncycastle.crypto.params.MLDSAPrivateKeyParameters;
 
 /** A signing key keeps its selected representation across imports and clearKey(). */
-final class MLDSAPrivateKeyImpl extends MLDSAKeyImpl implements PrivateKey {
+final class MLDSAPrivateKeyImpl extends MLDSAKeyImpl implements MLDSAPrivateKeyProxy {
     enum Form { SEED, EXPANDED }
 
     private static final short SEED_LENGTH = 32;
@@ -33,7 +33,11 @@ final class MLDSAPrivateKeyImpl extends MLDSAKeyImpl implements PrivateKey {
     private final Form form;
 
     MLDSAPrivateKeyImpl(ParameterSet set, Form form) {
-        super(set, form == Form.SEED ? SEED_LENGTH : set.privateBytes);
+        this(set, form, JCSystem.MEMORY_TYPE_PERSISTENT);
+    }
+
+    MLDSAPrivateKeyImpl(ParameterSet set, Form form, byte memory) {
+        super(set, form == Form.SEED ? SEED_LENGTH : set.privateBytes, memory);
         this.form = Objects.requireNonNull(form);
     }
 

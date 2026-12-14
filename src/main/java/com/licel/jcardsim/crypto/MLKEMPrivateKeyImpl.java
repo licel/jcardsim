@@ -17,19 +17,23 @@ package com.licel.jcardsim.crypto;
 
 import java.util.Arrays;
 import java.util.Objects;
+import javacard.framework.JCSystem;
 import javacard.security.CryptoException;
-import javacard.security.PrivateKey;
 import org.bouncycastle.crypto.CipherParameters;
 import org.bouncycastle.crypto.params.MLKEMPrivateKeyParameters;
 
 /** The primary representation is fixed for the key object's lifetime. */
-final class MLKEMPrivateKeyImpl extends MLKEMKeyImpl implements PrivateKey {
+final class MLKEMPrivateKeyImpl extends MLKEMKeyImpl implements MLKEMPrivateKeyProxy {
     enum Form { SEED, EXPANDED }
 
     private final Form form;
 
     MLKEMPrivateKeyImpl(ParameterSet set, Form form) {
-        super(set, form == Form.SEED ? (short) 64 : set.privateBytes);
+        this(set, form, JCSystem.MEMORY_TYPE_PERSISTENT);
+    }
+
+    MLKEMPrivateKeyImpl(ParameterSet set, Form form, byte memory) {
+        super(set, form == Form.SEED ? (short) 64 : set.privateBytes, memory);
         this.form = Objects.requireNonNull(form);
     }
 
@@ -63,6 +67,7 @@ final class MLKEMPrivateKeyImpl extends MLKEMKeyImpl implements PrivateKey {
         }
     }
 
+    @Override
     public short getPublicKey(byte[] out, short offset) {
         byte[] ek = getParameters().getPublicKey();
         System.arraycopy(ek, 0, out, offset, ek.length);

@@ -1,5 +1,5 @@
 /*
- * Copyright 2011 Licel LLC.
+ * Copyright 2011-present Licel LLC.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -36,13 +36,13 @@ import org.bouncycastle.math.ec.ECPoint;
 import java.math.BigInteger;
 
 /**
- * Implementation <code>KeyAgreement</code> based
- * on BouncyCastle CryptoAPI.
+ * JavaCardApiProcessor supplies the API-specific methods and makes this
+ * implementation concrete before the simulator is used.
  * @see KeyAgreement
  * @see ECDHBasicAgreement
  * @see ECDHCBasicAgreement
  */
-public class KeyAgreementImpl extends KeyAgreement {
+public abstract class KeyAgreementImpl extends KeyAgreement {
 
     BasicAgreement engine;
     SHA1Digest digestEngine;

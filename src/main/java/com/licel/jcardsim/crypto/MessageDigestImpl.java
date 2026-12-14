@@ -1,5 +1,5 @@
 /*
- * Copyright 2011 Licel LLC.
+ * Copyright 2011-present Licel LLC.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -138,6 +138,11 @@ public class MessageDigestImpl extends InitializedMessageDigest {
 
     public byte getLength() {
         return (byte) engine.getDigestSize();
+    }
+
+    // Java Card 3.0.5 does not declare this method, so omit @Override.
+    public short doIntermediateMessageDigest(byte[] out, short offset) {
+        throw new CryptoException(CryptoException.ILLEGAL_USE);
     }
 
     public short doFinal(byte inBuff[], short inOffset, short inLength,

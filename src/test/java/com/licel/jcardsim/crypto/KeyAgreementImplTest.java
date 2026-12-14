@@ -1,5 +1,5 @@
 /*
- * Copyright 2011 Licel LLC.
+ * Copyright 2011-present Licel LLC.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -32,6 +32,19 @@ public class KeyAgreementImplTest extends TestCase {
 
     public KeyAgreementImplTest(String testName) {
         super(testName);
+    }
+
+    public void testProcessedKeyAgreement() throws Exception {
+        KeyAgreement agreement = KeyAgreement.getInstance(KeyAgreement.ALG_EC_SVDP_DH, false);
+        assertSame(KeyAgreementImpl.class, agreement.getClass());
+        assertSame(KeyAgreement.class, KeyAgreementImpl.class.getSuperclass());
+        assertFalse(java.lang.reflect.Modifier.isAbstract(KeyAgreementImpl.class.getModifiers()));
+        for (java.lang.reflect.Method method : KeyAgreement.class.getDeclaredMethods()) {
+            if (java.lang.reflect.Modifier.isAbstract(method.getModifiers())) {
+                assertSame(KeyAgreementImpl.class, KeyAgreementImpl.class
+                        .getMethod(method.getName(), method.getParameterTypes()).getDeclaringClass());
+            }
+        }
     }
 
     protected void setUp() throws Exception {

@@ -15,15 +15,19 @@
  */
 package com.licel.jcardsim.crypto;
 
+import javacard.framework.JCSystem;
 import javacard.security.CryptoException;
-import javacard.security.PublicKey;
 import org.bouncycastle.crypto.CipherParameters;
 import org.bouncycastle.crypto.params.MLKEMPublicKeyParameters;
 
 /** Stores the raw FIPS 203 encapsulation key ek. */
-final class MLKEMPublicKeyImpl extends MLKEMKeyImpl implements PublicKey {
+final class MLKEMPublicKeyImpl extends MLKEMKeyImpl implements MLKEMPublicKeyProxy {
     MLKEMPublicKeyImpl(ParameterSet set) {
-        super(set, set.publicBytes);
+        this(set, JCSystem.MEMORY_TYPE_PERSISTENT);
+    }
+
+    MLKEMPublicKeyImpl(ParameterSet set, byte memory) {
+        super(set, set.publicBytes, memory);
     }
 
     @Override void validateEncoding(byte[] candidate) {
