@@ -48,6 +48,7 @@ import org.bouncycastle.crypto.signers.*;
  */
 public class AsymmetricSignatureImpl extends Signature implements SignatureMessageRecovery{
     private final static byte UNDEFINED_SIG_ALG = 0;
+    private static final short ML_DSA_MU_LENGTH = 64;
 
     Signer engine;
     Key key;
@@ -183,7 +184,8 @@ public class AsymmetricSignatureImpl extends Signature implements SignatureMessa
         this.paddingAlgorithm = paddingAlgorithm;
         isRecovery = false;
         if (cipherAlgorithm == SignatureProxy.PREVIEW_SIG_CIPHER_ML_DSA
-                || cipherAlgorithm == SignatureProxy.PREVIEW_SIG_CIPHER_ML_DSA_EXPAND_SEED) {
+                || cipherAlgorithm == SignatureProxy.PREVIEW_SIG_CIPHER_ML_DSA_EXPAND_SEED
+                || isExternalMu()) {
             if (messageDigestAlgorithm != MessageDigest.ALG_NULL || paddingAlgorithm != Cipher.PAD_NULL) {
                 CryptoException.throwIt(CryptoException.NO_SUCH_ALGORITHM);
             }
@@ -283,6 +285,23 @@ public class AsymmetricSignatureImpl extends Signature implements SignatureMessa
         }
     }
 
+    private boolean isExternalMu() {
+        return cipherAlgorithm == SignatureProxy.PREVIEW_SIG_CIPHER_ML_DSA_EXTERNAL_MU
+                || cipherAlgorithm == SignatureProxy.PREVIEW_SIG_CIPHER_ML_DSA_EXTERNAL_MU_EXPAND_SEED;
+    }
+
+    private static byte[] getMu(byte[] inBuff, short inOffset, short inLength) {
+        if (inLength != ML_DSA_MU_LENGTH) {
+            CryptoException.throwIt(CryptoException.ILLEGAL_USE);
+        }
+        if (inOffset == 0 && inBuff.length == ML_DSA_MU_LENGTH) {
+            return inBuff;
+        }
+        byte[] mu = new byte[ML_DSA_MU_LENGTH];
+        Util.arrayCopyNonAtomic(inBuff, inOffset, mu, (short) 0, ML_DSA_MU_LENGTH);
+        return mu;
+    }
+
     private boolean isRawECDSAWithoutHash() {
         return algorithm == MessageDigest.ALG_NULL && cipherAlgorithm == Signature.SIG_CIPHER_ECDSA && paddingAlgorithm == Cipher.PAD_NULL;
     }
@@ -304,7 +323,8 @@ public class AsymmetricSignatureImpl extends Signature implements SignatureMessa
                 CryptoException.throwIt(CryptoException.ILLEGAL_VALUE);
             }
             if (theMode == MODE_SIGN && ((MLDSAPrivateKeyImpl) theKey).isSeed()
-                    && cipherAlgorithm != SignatureProxy.PREVIEW_SIG_CIPHER_ML_DSA_EXPAND_SEED) {
+                    && cipherAlgorithm != SignatureProxy.PREVIEW_SIG_CIPHER_ML_DSA_EXPAND_SEED
+                    && cipherAlgorithm != SignatureProxy.PREVIEW_SIG_CIPHER_ML_DSA_EXTERNAL_MU_EXPAND_SEED) {
                 CryptoException.throwIt(CryptoException.ILLEGAL_USE);
             }
         }
@@ -387,6 +407,9 @@ public class AsymmetricSignatureImpl extends Signature implements SignatureMessa
         if (key instanceof MLDSAKeyImpl && !key.isInitialized()) {
             CryptoException.throwIt(CryptoException.UNINITIALIZED_KEY);
         }
+        if (isExternalMu()) {
+            CryptoException.throwIt(CryptoException.ILLEGAL_USE);
+        }
         engine.update(inBuff, inOffset, inLength);
     }
 
@@ -403,10 +426,14 @@ public class AsymmetricSignatureImpl extends Signature implements SignatureMessa
         if (key instanceof MLDSAKeyImpl && !key.isInitialized()) {
             CryptoException.throwIt(CryptoException.UNINITIALIZED_KEY);
         }
-        engine.update(inBuff, inOffset, inLength);
+        byte[] mu = isExternalMu() ? getMu(inBuff, inOffset, inLength) : null;
+        if (mu == null) {
+            engine.update(inBuff, inOffset, inLength);
+        }
         byte[] sig;
         try {
-            sig = engine.generateSignature();
+            sig = mu == null ? engine.generateSignature()
+                    : ((MLDSASigner) engine).generateMuSignature(mu);
             Util.arrayCopyNonAtomic(sig, (short) 0, sigBuff, sigOffset, (short) sig.length);
             return (short) sig.length;
         } catch (org.bouncycastle.crypto.CryptoException ex) {
@@ -432,10 +459,14 @@ public class AsymmetricSignatureImpl extends Signature implements SignatureMessa
         if (key instanceof MLDSAKeyImpl && !key.isInitialized()) {
             CryptoException.throwIt(CryptoException.UNINITIALIZED_KEY);
         }
-        engine.update(inBuff, inOffset, inLength);
+        byte[] mu = isExternalMu() ? getMu(inBuff, inOffset, inLength) : null;
+        if (mu == null) {
+            engine.update(inBuff, inOffset, inLength);
+        }
         byte[] sig = new byte[sigLength];
         Util.arrayCopyNonAtomic(sigBuff, sigOffset, sig, (short) 0, sigLength);
-        boolean b = engine.verifySignature(sig);
+        boolean b = mu == null ? engine.verifySignature(sig)
+                : ((MLDSASigner) engine).verifyMuSignature(mu, sig);
         engine.reset();
         return b;
     }

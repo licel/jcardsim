@@ -25,7 +25,9 @@ import javacard.security.Signature;
 public class SignatureProxy {
     // The Preview cipher identifier is absent from the Java Card 3.0.5 API.
     static final byte PREVIEW_SIG_CIPHER_ML_DSA = 0x15;
+    static final byte PREVIEW_SIG_CIPHER_ML_DSA_EXTERNAL_MU = 0x16;
     static final byte PREVIEW_SIG_CIPHER_ML_DSA_EXPAND_SEED = 0x17;
+    static final byte PREVIEW_SIG_CIPHER_ML_DSA_EXTERNAL_MU_EXPAND_SEED = 0x18;
 
     /**
      * Creates a <code>Signature</code> object instance of the selected algorithm.
@@ -133,7 +135,9 @@ public class SignatureProxy {
             case Signature.SIG_CIPHER_ECDSA:
             case Signature.SIG_CIPHER_ECDSA_PLAIN:
             case PREVIEW_SIG_CIPHER_ML_DSA:
+            case PREVIEW_SIG_CIPHER_ML_DSA_EXTERNAL_MU:
             case PREVIEW_SIG_CIPHER_ML_DSA_EXPAND_SEED:
+            case PREVIEW_SIG_CIPHER_ML_DSA_EXTERNAL_MU_EXPAND_SEED:
                 instance = new AsymmetricSignatureImpl(messageDigestAlgorithm, cipherAlgorithm, paddingAlgorithm);
                 break;
 

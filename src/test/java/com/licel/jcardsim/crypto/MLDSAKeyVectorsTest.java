@@ -25,6 +25,7 @@ import java.util.Arrays;
 import java.util.EnumMap;
 import java.util.HashSet;
 import java.util.zip.GZIPInputStream;
+import javacard.security.Signature;
 import junit.framework.TestCase;
 import org.bouncycastle.crypto.params.MLDSAPrivateKeyParameters;
 import org.bouncycastle.crypto.params.ParametersWithContext;
@@ -113,6 +114,12 @@ public class MLDSAKeyVectorsTest extends TestCase {
             assertEquals(0, context.length);
             assertEquals(64, input.length);
             valid = verifier.verifyMuSignature(input, signature);
+            for (int i = 0; i < 2; i++) {
+                Signature card = MLDSASignatureImplTest.createExternalMuSignature(i == 1);
+                card.init(pub, Signature.MODE_VERIFY);
+                assertEquals(r[8], Boolean.toString(card.verify(input, ZERO, (short) input.length,
+                        signature, ZERO, (short) signature.length)));
+            }
         } else {
             verifier.update(input, 0, input.length);
             valid = verifier.verifySignature(signature);

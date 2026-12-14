@@ -25,11 +25,14 @@ import javacard.security.MessageDigest;
 import javacard.security.Signature;
 import javacardx.crypto.Cipher;
 import junit.framework.TestCase;
+import org.bouncycastle.crypto.signers.MLDSASigner;
 
 /** Exercise the transformed Java Card Signature API with both SDK profiles. */
 public class MLDSASignatureImplTest extends TestCase {
     private static final byte PREVIEW_SIG_CIPHER_ML_DSA = 0x15;
+    private static final byte PREVIEW_SIG_CIPHER_ML_DSA_EXTERNAL_MU = 0x16;
     private static final byte PREVIEW_SIG_CIPHER_ML_DSA_EXPAND_SEED = 0x17;
+    private static final byte PREVIEW_SIG_CIPHER_ML_DSA_EXTERNAL_MU_EXPAND_SEED = 0x18;
     private static final short ZERO = 0;
 
     private static Signature createSignature() {
@@ -142,6 +145,119 @@ public class MLDSASignatureImplTest extends TestCase {
         } catch (CryptoException e) {
             assertEquals(CryptoException.UNINITIALIZED_KEY, e.getReason());
         }
+    }
+
+    static Signature createExternalMuSignature(boolean expandSeed) {
+        byte cipher = expandSeed ? PREVIEW_SIG_CIPHER_ML_DSA_EXTERNAL_MU_EXPAND_SEED
+                : PREVIEW_SIG_CIPHER_ML_DSA_EXTERNAL_MU;
+        return Signature.getInstance(MessageDigest.ALG_NULL, cipher, Cipher.PAD_NULL, false);
+    }
+
+    public void testExternalMu() throws Exception {
+        checkExternalMu(ParameterSet.ML_DSA_44, (short) 2420);
+        checkExternalMu(ParameterSet.ML_DSA_65, (short) 3309);
+        checkExternalMu(ParameterSet.ML_DSA_87, (short) 4627);
+    }
+
+    private static void checkExternalMu(ParameterSet set, short length) throws Exception {
+        MLDSAPublicKeyImpl pub = new MLDSAPublicKeyImpl(set);
+        MLDSAPrivateKeyImpl seed = new MLDSAPrivateKeyImpl(set, Form.SEED);
+        MLDSAPrivateKeyImpl expanded = new MLDSAPrivateKeyImpl(set, Form.EXPANDED);
+        new KeyPair(pub, seed).genKeyPair();
+        byte[] original = seed.copyEncoding();
+        KeyPairImpl.expandPQCSeed(seed, null, expanded);
+
+        // Compute the representative for this public key and message outside Signature.
+        byte[] message = {1, 2, 3, 4};
+        MLDSASigner calculator = new MLDSASigner();
+        calculator.init(false, pub.getParameters());
+        calculator.update(message, 0, message.length);
+        byte[] mu = calculator.generateMu();
+        assertEquals(64, mu.length);
+        byte[] input = new byte[66];
+        System.arraycopy(mu, 0, input, 1, mu.length);
+        byte[] out = new byte[length + 2];
+        Signature plain = createSignature();
+        Signature external = createExternalMuSignature(false);
+        Signature withSeed = createExternalMuSignature(true);
+        assertEquals(PREVIEW_SIG_CIPHER_ML_DSA_EXTERNAL_MU, external.getCipherAlgorithm());
+        assertEquals(PREVIEW_SIG_CIPHER_ML_DSA_EXTERNAL_MU_EXPAND_SEED, withSeed.getCipherAlgorithm());
+        try {
+            external.init(seed, Signature.MODE_SIGN);
+            fail("Seed accepted without expansion");
+        } catch (CryptoException e) {
+            assertEquals(CryptoException.ILLEGAL_USE, e.getReason());
+        }
+
+        // A signature over external mu must verify against the original message.
+        Signature[] signers = {external, withSeed, withSeed};
+        MLDSAPrivateKeyImpl[] keys = {expanded, expanded, seed};
+        plain.init(pub, Signature.MODE_VERIFY);
+        for (int i = 0; i < signers.length; i++) {
+            signers[i].init(keys[i], Signature.MODE_SIGN);
+            assertEquals(length, signers[i].getLength());
+            assertEquals(length, signers[i].sign(input, (short) 1, (short) 64, out, (short) 1));
+            assertTrue(plain.verify(message, ZERO, (short) message.length, out, (short) 1, length));
+        }
+        assertTrue(Arrays.equals(original, seed.copyEncoding()));
+
+        // Verify an ordinary signature through both external-mu variants.
+        plain.init(expanded, Signature.MODE_SIGN);
+        assertEquals(length, plain.sign(message, ZERO, (short) message.length, out, (short) 1));
+        Signature[] verifiers = {external, withSeed};
+        for (int i = 0; i < verifiers.length; i++) {
+            Signature verifier = verifiers[i];
+            verifier.init(pub, Signature.MODE_VERIFY);
+            assertTrue(verifier.verify(mu, ZERO, (short) 64, out, (short) 1, length));
+            input[1] ^= 1;
+            assertFalse(verifier.verify(input, (short) 1, (short) 64, out, (short) 1, length));
+            input[1] ^= 1;
+            assertTrue(verifier.verify(input, (short) 1, (short) 64, out, (short) 1, length));
+        }
+    }
+
+    public void testExternalMuRestrictions() {
+        KeyPair pair = generate(ParameterSet.ML_DSA_44);
+        checkExternalMuRestrictions(createExternalMuSignature(false), pair);
+        checkExternalMuRestrictions(createExternalMuSignature(true), pair);
+    }
+
+    private static void checkExternalMuRestrictions(Signature signature, KeyPair pair) {
+        byte[] input = new byte[65];
+        short[] invalidLengths = {0, 63, 65};
+        try {
+            signature.init(pair.getPrivate(), Signature.MODE_SIGN, input, ZERO, (short) 1);
+            fail("Separate context accepted");
+        } catch (CryptoException e) {
+            assertEquals(CryptoException.ILLEGAL_VALUE, e.getReason());
+        }
+        signature.init(pair.getPrivate(), Signature.MODE_SIGN);
+        byte[] out = new byte[signature.getLength()];
+        try {
+            signature.update(input, ZERO, (short) 64);
+            fail("Streaming accepted for external mu");
+        } catch (CryptoException e) {
+            assertEquals(CryptoException.ILLEGAL_USE, e.getReason());
+        }
+        for (int i = 0; i < invalidLengths.length; i++) {
+            try {
+                signature.sign(input, ZERO, invalidLengths[i], out, ZERO);
+                fail("Invalid mu length accepted for signing");
+            } catch (CryptoException e) {
+                assertEquals(CryptoException.ILLEGAL_USE, e.getReason());
+            }
+        }
+        short n = signature.sign(input, ZERO, (short) 64, out, ZERO);
+        signature.init(pair.getPublic(), Signature.MODE_VERIFY);
+        for (int i = 0; i < invalidLengths.length; i++) {
+            try {
+                signature.verify(input, ZERO, invalidLengths[i], out, ZERO, n);
+                fail("Invalid mu length accepted for verification");
+            } catch (CryptoException e) {
+                assertEquals(CryptoException.ILLEGAL_USE, e.getReason());
+            }
+        }
+        assertTrue(signature.verify(input, ZERO, (short) 64, out, ZERO, n));
     }
 
     public void testRepeatedOperations() {
@@ -269,7 +385,12 @@ public class MLDSASignatureImplTest extends TestCase {
 
     public void testPrecomputedDigestRejected() {
         KeyPair pair = generate(ParameterSet.ML_DSA_44);
-        Signature signature = createSignature();
+        checkPrecomputedDigestRejected(createSignature(), pair);
+        checkPrecomputedDigestRejected(createExternalMuSignature(false), pair);
+        checkPrecomputedDigestRejected(createExternalMuSignature(true), pair);
+    }
+
+    private static void checkPrecomputedDigestRejected(Signature signature, KeyPair pair) {
         signature.init(pair.getPrivate(), Signature.MODE_SIGN);
         byte[] out = new byte[signature.getLength()];
         byte[] hash = new byte[64];
