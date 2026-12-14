@@ -22,6 +22,7 @@ import javacard.security.CryptoException;
 import junit.framework.TestCase;
 import org.bouncycastle.crypto.CipherParameters;
 import org.bouncycastle.crypto.SecretWithEncapsulation;
+import org.bouncycastle.crypto.params.MLKEMKeyGenerationParameters;
 import org.bouncycastle.crypto.params.MLKEMParameters;
 import org.bouncycastle.crypto.params.MLKEMPublicKeyParameters;
 import org.bouncycastle.crypto.params.MLKEMPrivateKeyParameters;
@@ -255,16 +256,13 @@ public class MLKEMKeyImplTest extends TestCase {
     }
 
     public void testGetKeyGenerationParameters() {
-        // Step 1 is import-only. Change this expectation when KeyPair is wired in.
         SecureRandom random = new SecureRandom();
         for (ParameterSet set : ParameterSet.values()) {
             for (MLKEMKeyImpl key : keys(set)) {
-                try {
-                    key.getKeyGenerationParameters(random);
-                    fail("Key generation is not connected yet");
-                } catch (CryptoException e) {
-                    assertEquals(CryptoException.NO_SUCH_ALGORITHM, e.getReason());
-                }
+                MLKEMKeyGenerationParameters params = key.getKeyGenerationParameters(random);
+                assertSame(set.bc, params.getParameters());
+                assertSame(random, params.getRandom());
+                assertFalse(key.isInitialized());
             }
         }
     }

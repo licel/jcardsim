@@ -18,7 +18,8 @@ package com.licel.jcardsim.crypto;
 import javacard.framework.JCSystem;
 import javacard.security.CryptoException;
 import javacard.security.Key;
-import static com.licel.jcardsim.crypto.NamedParameterSpecProxy.*;
+import javacard.security.PrivateKey;
+import javacard.security.PublicKey;
 
 /** Implements the Preview factory without requiring Preview classes at compile time. */
 public final class PQCKeyFactoryProxy {
@@ -35,24 +36,37 @@ public final class PQCKeyFactoryProxy {
         if ((seed && !privateKey) || (memory != JCSystem.MEMORY_TYPE_PERSISTENT
                 && memory != JCSystem.MEMORY_TYPE_TRANSIENT_RESET
                 && memory != JCSystem.MEMORY_TYPE_TRANSIENT_DESELECT)) {
-            throw new CryptoException(CryptoException.ILLEGAL_VALUE);
+            CryptoException.throwIt(CryptoException.ILLEGAL_VALUE);
         }
 
         switch (name) {
-            case PREVIEW_ML_KEM_512:
+            case NamedParameterSpecProxy.PREVIEW_ML_KEM_512:
                 return MLKEMKeyImpl.ParameterSet.ML_KEM_512.createKey(privateKey, seed, (byte) memory);
-            case PREVIEW_ML_KEM_768:
+            case NamedParameterSpecProxy.PREVIEW_ML_KEM_768:
                 return MLKEMKeyImpl.ParameterSet.ML_KEM_768.createKey(privateKey, seed, (byte) memory);
-            case PREVIEW_ML_KEM_1024:
+            case NamedParameterSpecProxy.PREVIEW_ML_KEM_1024:
                 return MLKEMKeyImpl.ParameterSet.ML_KEM_1024.createKey(privateKey, seed, (byte) memory);
-            case PREVIEW_ML_DSA_44:
+            case NamedParameterSpecProxy.PREVIEW_ML_DSA_44:
                 return MLDSAKeyImpl.ParameterSet.ML_DSA_44.createKey(privateKey, seed, (byte) memory);
-            case PREVIEW_ML_DSA_65:
+            case NamedParameterSpecProxy.PREVIEW_ML_DSA_65:
                 return MLDSAKeyImpl.ParameterSet.ML_DSA_65.createKey(privateKey, seed, (byte) memory);
-            case PREVIEW_ML_DSA_87:
+            case NamedParameterSpecProxy.PREVIEW_ML_DSA_87:
                 return MLDSAKeyImpl.ParameterSet.ML_DSA_87.createKey(privateKey, seed, (byte) memory);
             default:
-                throw new CryptoException(CryptoException.NO_SUCH_ALGORITHM);
+                CryptoException.throwIt(CryptoException.NO_SUCH_ALGORITHM);
+                return null;
         }
+    }
+
+    public static void generateKeyPair(PublicKey publicKey, PrivateKey privateKey) throws CryptoException {
+        if (publicKey.getType() != privateKey.getType() || !KeyPairImpl.isPQCKey(publicKey)) {
+            CryptoException.throwIt(CryptoException.ILLEGAL_VALUE);
+        }
+        new KeyPairImpl(publicKey, privateKey).genKeyPair();
+    }
+
+    public static void generateKeyPair(PrivateKey seed, PublicKey publicKey, PrivateKey expandedKey)
+            throws CryptoException {
+        KeyPairImpl.expandPQCSeed(seed, publicKey, expandedKey);
     }
 }

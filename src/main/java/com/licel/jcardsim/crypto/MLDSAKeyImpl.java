@@ -16,7 +16,7 @@
 package com.licel.jcardsim.crypto;
 
 import java.security.SecureRandom;
-import java.util.Arrays;
+import javacard.framework.Util;
 import javacard.security.CryptoException;
 import javacard.security.Key;
 import org.bouncycastle.crypto.params.MLDSAKeyGenerationParameters;
@@ -97,20 +97,20 @@ abstract class MLDSAKeyImpl extends KeyImpl implements EncodableKeyProxy {
     @Override
     public final void setEncoded(byte[] in, short offset, short length) {
         if (length != encodingLength) {
-            throw new CryptoException(CryptoException.ILLEGAL_VALUE);
+            CryptoException.throwIt(CryptoException.ILLEGAL_VALUE);
         }
-        // copyOfRange would silently pad a truncated input with zeroes.
         if (offset < 0 || offset > in.length - length) {
             throw new ArrayIndexOutOfBoundsException();
         }
-        byte[] candidate = Arrays.copyOfRange(in, offset, offset + length);
+        byte[] candidate = new byte[length];
         try {
+            Util.arrayCopyNonAtomic(in, offset, candidate, (short) 0, length);
             validateEncoding(candidate);
             material.setBytes(candidate);
         } catch (IllegalArgumentException ex) {
-            throw new CryptoException(CryptoException.ILLEGAL_VALUE);
+            CryptoException.throwIt(CryptoException.ILLEGAL_VALUE);
         } finally {
-            Arrays.fill(candidate, (byte) 0);
+            Util.arrayFillNonAtomic(candidate, (short) 0, length, (byte) 0);
         }
     }
 

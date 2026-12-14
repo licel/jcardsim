@@ -151,7 +151,7 @@ public class JavaCardApiProcessor {
     private static void bindPQCKeys(File buildDir) throws IOException {
         Path root = buildDir.toPath();
         String crypto = "com/licel/jcardsim/crypto/";
-        Map<String, String> interfaces = new HashMap<>();
+        Map<String, String> interfaces = new HashMap<String, String>();
         for (String name : new String[]{"EncodableKey", "MLKEMPublicKey", "MLKEMPrivateKey",
                 "MLDSAPublicKey", "MLDSAPrivateKey"}) {
             String target = "javacardx/security/pqc/" + name;
@@ -166,17 +166,26 @@ public class JavaCardApiProcessor {
 
         // Keep the SDK interfaces intact. Remap consumers, including the return
         // descriptor and getInstance() call in each getParams() implementation.
-        Map<String, String> types = new HashMap<>(interfaces);
+        Map<String, String> types = new HashMap<String, String>(interfaces);
         types.put(crypto + "NamedParameterSpecProxy", "javacard/security/NamedParameterSpec");
         types.put(crypto + "PQCKeyFactoryProxy", "javacardx/security/pqc/PQCKeyFactory");
         SimpleRemapper mapper = new SimpleRemapper(types);
-        try (DirectoryStream<Path> classes = Files.newDirectoryStream(root.resolve(crypto), "*.class")) {
+        String[] names = types.keySet().toArray(new String[types.size()]);
+        DirectoryStream<Path> classes = Files.newDirectoryStream(root.resolve(crypto), "*.class");
+        try {
             for (Path file : classes) {
                 byte[] bytes = Files.readAllBytes(file);
                 // Internal names are ASCII. Include unused constant-pool references
                 // left behind by javac when it inlines the parameter identifiers.
                 String contents = new String(bytes, StandardCharsets.ISO_8859_1);
-                if (types.keySet().stream().noneMatch(contents::contains)) {
+                boolean found = false;
+                for (int i = 0; i < names.length; i++) {
+                    if (contents.indexOf(names[i]) >= 0) {
+                        found = true;
+                        break;
+                    }
+                }
+                if (!found) {
                     continue;
                 }
                 ClassReader reader = new ClassReader(bytes);
@@ -186,6 +195,8 @@ public class JavaCardApiProcessor {
                     Files.write(file, writer.toByteArray());
                 }
             }
+        } finally {
+            classes.close();
         }
         for (String proxy : interfaces.keySet()) {
             Files.delete(root.resolve(proxy + ".class"));

@@ -16,10 +16,10 @@
 package com.licel.jcardsim.crypto;
 
 import java.security.SecureRandom;
-import java.util.Arrays;
+import javacard.framework.Util;
 import javacard.security.CryptoException;
 import javacard.security.Key;
-import org.bouncycastle.crypto.KeyGenerationParameters;
+import org.bouncycastle.crypto.params.MLKEMKeyGenerationParameters;
 import org.bouncycastle.crypto.params.MLKEMParameters;
 
 /** Common state for internal ML-KEM key objects. */
@@ -86,30 +86,37 @@ abstract class MLKEMKeyImpl extends KeyImpl implements EncodableKeyProxy {
 
     @Override
     public final void setEncoded(byte[] in, short offset, short length) {
-        if (length != encodingLength) throw new CryptoException(CryptoException.ILLEGAL_VALUE);
-        if (offset < 0 || offset > in.length - length) throw new ArrayIndexOutOfBoundsException();
-        byte[] candidate = Arrays.copyOfRange(in, offset, offset + length);
+        if (length != encodingLength) {
+            CryptoException.throwIt(CryptoException.ILLEGAL_VALUE);
+        }
+        if (offset < 0 || offset > in.length - length) {
+            throw new ArrayIndexOutOfBoundsException();
+        }
+        byte[] candidate = new byte[length];
         try {
+            Util.arrayCopyNonAtomic(in, offset, candidate, (short) 0, length);
             validateEncoding(candidate);
             material.setBytes(candidate);
         } catch (IllegalArgumentException e) {
-            throw new CryptoException(CryptoException.ILLEGAL_VALUE);
+            CryptoException.throwIt(CryptoException.ILLEGAL_VALUE);
         } finally {
-            Arrays.fill(candidate, (byte) 0);
+            Util.arrayFillNonAtomic(candidate, (short) 0, length, (byte) 0);
         }
     }
 
     abstract void validateEncoding(byte[] candidate);
 
     final byte[] copyEncoding() {
-        if (!isInitialized()) throw new CryptoException(CryptoException.UNINITIALIZED_KEY);
+        if (!isInitialized()) {
+            CryptoException.throwIt(CryptoException.UNINITIALIZED_KEY);
+        }
         byte[] bytes = new byte[encodingLength];
         material.getBytes(bytes, (short) 0);
         return bytes;
     }
 
-    @Override public final KeyGenerationParameters getKeyGenerationParameters(SecureRandom random) {
-        // Step 1 imports keys only. Keep the existing KeyPairImpl path closed.
-        throw new CryptoException(CryptoException.NO_SUCH_ALGORITHM);
+    @Override
+    public final MLKEMKeyGenerationParameters getKeyGenerationParameters(SecureRandom random) {
+        return new MLKEMKeyGenerationParameters(random, set.bc);
     }
 }

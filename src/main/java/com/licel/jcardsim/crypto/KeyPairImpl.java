@@ -1,5 +1,5 @@
 /*
- * Copyright 2011 Licel LLC.
+ * Copyright 2011-present Licel LLC.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -17,17 +17,23 @@ package com.licel.jcardsim.crypto;
 
 import java.security.SecureRandom;
 import javacard.security.CryptoException;
+import javacard.security.Key;
 import javacard.security.KeyBuilder;
 import javacard.security.KeyPair;
 import javacard.security.PrivateKey;
 import javacard.security.PublicKey;
 import org.bouncycastle.crypto.AsymmetricCipherKeyPair;
 import org.bouncycastle.crypto.AsymmetricCipherKeyPairGenerator;
+import org.bouncycastle.crypto.CipherParameters;
 import org.bouncycastle.crypto.KeyGenerationParameters;
 import org.bouncycastle.crypto.generators.DHKeyPairGenerator;
 import org.bouncycastle.crypto.generators.DSAKeyPairGenerator;
 import org.bouncycastle.crypto.generators.ECKeyPairGenerator;
+import org.bouncycastle.crypto.generators.MLDSAKeyPairGenerator;
+import org.bouncycastle.crypto.generators.MLKEMKeyPairGenerator;
 import org.bouncycastle.crypto.generators.RSAKeyPairGenerator;
+import org.bouncycastle.crypto.params.MLDSAPrivateKeyParameters;
+import org.bouncycastle.crypto.params.MLKEMPrivateKeyParameters;
 
 /**
  * Implementation
@@ -86,11 +92,95 @@ public final class KeyPairImpl {
      */
     public final void genKeyPair()
             throws CryptoException {
-        initEngine();        
+        if (rnd == null) {
+            rnd = new SecureRandomNullProvider();
+        }
+        if (isPQCKey(publicKey)) {
+            genPQCKeyPair();
+            return;
+        }
+        initEngine();
         createKeys();
         AsymmetricCipherKeyPair kp = engine.generateKeyPair();
         ((KeyWithParameters)publicKey).setParameters(kp.getPublic());
         ((KeyWithParameters)privateKey).setParameters(kp.getPrivate());
+    }
+
+    private void genPQCKeyPair() {
+        // A stored generator would retain the transient RNG when saving an applet.
+        AsymmetricCipherKeyPairGenerator generator;
+        if (publicKey instanceof MLKEMPublicKeyImpl) {
+            generator = new MLKEMKeyPairGenerator();
+        } else {
+            generator = new MLDSAKeyPairGenerator();
+        }
+        generator.init(((KeyImpl) publicKey).getKeyGenerationParameters(rnd));
+        publicKey.clearKey();
+        privateKey.clearKey();
+        AsymmetricCipherKeyPair pair = generator.generateKeyPair();
+        ((KeyWithParameters) privateKey).setParameters(pair.getPrivate());
+        ((KeyWithParameters) publicKey).setParameters(pair.getPublic());
+    }
+
+    /** Expand a seed once, leaving it intact. Either destination can be omitted. */
+    public static void expandPQCSeed(PrivateKey seed, PublicKey publicKey, PrivateKey expandedKey)
+            throws CryptoException {
+        if (seed == null) {
+            throw new NullPointerException();
+        }
+        if (!isSeed(seed) || (publicKey == null && expandedKey == null) || isSeed(expandedKey)) {
+            CryptoException.throwIt(CryptoException.ILLEGAL_VALUE);
+        }
+        if (publicKey != null) {
+            checkPQCParameters(seed, publicKey);
+        }
+        if (expandedKey != null) {
+            checkPQCParameters(seed, expandedKey);
+        }
+        if (!seed.isInitialized()) {
+            CryptoException.throwIt(CryptoException.UNINITIALIZED_KEY);
+        }
+
+        if (publicKey != null) {
+            publicKey.clearKey();
+        }
+        if (expandedKey != null) {
+            expandedKey.clearKey();
+        }
+        CipherParameters key = ((KeyWithParameters) seed).getParameters();
+        if (expandedKey != null) {
+            ((KeyWithParameters) expandedKey).setParameters(key);
+        }
+        if (publicKey != null) {
+            CipherParameters publicParameters;
+            if (key instanceof MLKEMPrivateKeyParameters) {
+                publicParameters = ((MLKEMPrivateKeyParameters) key).getPublicKeyParameters();
+            } else {
+                publicParameters = ((MLDSAPrivateKeyParameters) key).getPublicKeyParameters();
+            }
+            ((KeyWithParameters) publicKey).setParameters(publicParameters);
+        }
+    }
+
+    public static boolean isPQCKey(Key key) {
+        return key instanceof MLKEMKeyImpl || key instanceof MLDSAKeyImpl;
+    }
+
+    private static boolean isSeed(PrivateKey key) {
+        return (key instanceof MLKEMPrivateKeyImpl && ((MLKEMPrivateKeyImpl) key).isSeed())
+                || (key instanceof MLDSAPrivateKeyImpl && ((MLDSAPrivateKeyImpl) key).isSeed());
+    }
+
+    private static void checkPQCParameters(Key first, Key second) {
+        if (first instanceof MLKEMKeyImpl && second instanceof MLKEMKeyImpl
+                && ((MLKEMKeyImpl) first).set == ((MLKEMKeyImpl) second).set) {
+            return;
+        }
+        if (first instanceof MLDSAKeyImpl && second instanceof MLDSAKeyImpl
+                && ((MLDSAKeyImpl) first).set == ((MLDSAKeyImpl) second).set) {
+            return;
+        }
+        CryptoException.throwIt(CryptoException.ILLEGAL_VALUE);
     }
 
     /**
@@ -150,6 +240,12 @@ public final class KeyPairImpl {
      */
     public KeyPairImpl(PublicKey publicKey, PrivateKey privateKey)
             throws CryptoException {
+        if (isPQCKey(publicKey) || isPQCKey(privateKey)) {
+            checkPQCParameters(publicKey, privateKey);
+            this.publicKey = publicKey;
+            this.privateKey = privateKey;
+            return;
+        }
         if (publicKey == null && privateKey == null) {
             CryptoException.throwIt(CryptoException.ILLEGAL_VALUE);
         }
@@ -221,10 +317,6 @@ public final class KeyPairImpl {
      * Init key pair generation engine
      */
     private void initEngine() {
-        if( rnd == null ){
-            rnd = new SecureRandomNullProvider();
-        }
-
         // only public key params, see specification
         if (publicKey != null) {
             keyGenerationParameters = ((KeyImpl) publicKey).getKeyGenerationParameters(rnd);

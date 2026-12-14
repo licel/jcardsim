@@ -15,9 +15,8 @@
  */
 package com.licel.jcardsim.crypto;
 
-import java.util.Arrays;
-import java.util.Objects;
 import javacard.framework.JCSystem;
+import javacard.framework.Util;
 import javacard.security.CryptoException;
 import org.bouncycastle.crypto.CipherParameters;
 import org.bouncycastle.crypto.params.MLKEMPrivateKeyParameters;
@@ -34,7 +33,14 @@ final class MLKEMPrivateKeyImpl extends MLKEMKeyImpl implements MLKEMPrivateKeyP
 
     MLKEMPrivateKeyImpl(ParameterSet set, Form form, byte memory) {
         super(set, form == Form.SEED ? (short) 64 : set.privateBytes, memory);
-        this.form = Objects.requireNonNull(form);
+        if (form == null) {
+            throw new NullPointerException();
+        }
+        this.form = form;
+    }
+
+    boolean isSeed() {
+        return form == Form.SEED;
     }
 
     @Override void validateEncoding(byte[] candidate) {
@@ -47,30 +53,33 @@ final class MLKEMPrivateKeyImpl extends MLKEMKeyImpl implements MLKEMPrivateKeyP
         try {
             return new MLKEMPrivateKeyParameters(set.bc, raw);
         } finally {
-            Arrays.fill(raw, (byte) 0);
+            Util.arrayFillNonAtomic(raw, (short) 0, (short) raw.length, (byte) 0);
         }
     }
 
     @Override public void setParameters(CipherParameters parameters) {
-        if (!(parameters instanceof MLKEMPrivateKeyParameters))
-            throw new CryptoException(CryptoException.ILLEGAL_VALUE);
+        if (!(parameters instanceof MLKEMPrivateKeyParameters)) {
+            CryptoException.throwIt(CryptoException.ILLEGAL_VALUE);
+        }
         MLKEMPrivateKeyParameters key = (MLKEMPrivateKeyParameters) parameters;
-        if (key.getParameters() != set.bc)
-            throw new CryptoException(CryptoException.ILLEGAL_VALUE);
+        if (key.getParameters() != set.bc) {
+            CryptoException.throwIt(CryptoException.ILLEGAL_VALUE);
+        }
         byte[] raw = form == Form.SEED ? key.getSeed() : key.getEncoded();
         // An imported expanded key does not necessarily carry its original seed.
-        if (raw == null) throw new CryptoException(CryptoException.ILLEGAL_VALUE);
+        if (raw == null) {
+            CryptoException.throwIt(CryptoException.ILLEGAL_VALUE);
+        }
         try {
             setEncoded(raw, (short) 0, (short) raw.length);
         } finally {
-            Arrays.fill(raw, (byte) 0);
+            Util.arrayFillNonAtomic(raw, (short) 0, (short) raw.length, (byte) 0);
         }
     }
 
     @Override
     public short getPublicKey(byte[] out, short offset) {
         byte[] ek = getParameters().getPublicKey();
-        System.arraycopy(ek, 0, out, offset, ek.length);
-        return (short) (offset + ek.length);
+        return Util.arrayCopyNonAtomic(ek, (short) 0, out, offset, (short) ek.length);
     }
 }

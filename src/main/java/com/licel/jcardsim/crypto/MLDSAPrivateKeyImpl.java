@@ -15,9 +15,8 @@
  */
 package com.licel.jcardsim.crypto;
 
-import java.util.Arrays;
-import java.util.Objects;
 import javacard.framework.JCSystem;
+import javacard.framework.Util;
 import javacard.security.CryptoException;
 import org.bouncycastle.crypto.CipherParameters;
 import org.bouncycastle.crypto.digests.SHAKEDigest;
@@ -38,7 +37,14 @@ final class MLDSAPrivateKeyImpl extends MLDSAKeyImpl implements MLDSAPrivateKeyP
 
     MLDSAPrivateKeyImpl(ParameterSet set, Form form, byte memory) {
         super(set, form == Form.SEED ? SEED_LENGTH : set.privateBytes, memory);
-        this.form = Objects.requireNonNull(form);
+        if (form == null) {
+            throw new NullPointerException();
+        }
+        this.form = form;
+    }
+
+    boolean isSeed() {
+        return form == Form.SEED;
     }
 
     @Override
@@ -55,7 +61,7 @@ final class MLDSAPrivateKeyImpl extends MLDSAKeyImpl implements MLDSAPrivateKeyP
         shake.update(pk, 0, pk.length);
         shake.doFinal(tr, 0, tr.length);
         if (!org.bouncycastle.util.Arrays.constantTimeAreEqual(TR_LENGTH, candidate, TR_OFFSET, tr, 0)) {
-            throw new CryptoException(CryptoException.ILLEGAL_VALUE);
+            CryptoException.throwIt(CryptoException.ILLEGAL_VALUE);
         }
     }
 
@@ -69,28 +75,28 @@ final class MLDSAPrivateKeyImpl extends MLDSAKeyImpl implements MLDSAPrivateKeyP
         try {
             return new MLDSAPrivateKeyParameters(set.bc, raw);
         } finally {
-            Arrays.fill(raw, (byte) 0);
+            Util.arrayFillNonAtomic(raw, (short) 0, (short) raw.length, (byte) 0);
         }
     }
 
     @Override
     public void setParameters(CipherParameters parameters) {
         if (!(parameters instanceof MLDSAPrivateKeyParameters)) {
-            throw new CryptoException(CryptoException.ILLEGAL_VALUE);
+            CryptoException.throwIt(CryptoException.ILLEGAL_VALUE);
         }
         MLDSAPrivateKeyParameters key = (MLDSAPrivateKeyParameters) parameters;
         if (key.getParameters() != set.bc) {
-            throw new CryptoException(CryptoException.ILLEGAL_VALUE);
+            CryptoException.throwIt(CryptoException.ILLEGAL_VALUE);
         }
         byte[] raw = form == Form.SEED ? key.getSeed() : key.getEncoded();
         // An imported expanded key can lack the original seed.
         if (raw == null) {
-            throw new CryptoException(CryptoException.ILLEGAL_VALUE);
+            CryptoException.throwIt(CryptoException.ILLEGAL_VALUE);
         }
         try {
             setEncoded(raw, (short) 0, (short) raw.length);
         } finally {
-            Arrays.fill(raw, (byte) 0);
+            Util.arrayFillNonAtomic(raw, (short) 0, (short) raw.length, (byte) 0);
         }
     }
 }
