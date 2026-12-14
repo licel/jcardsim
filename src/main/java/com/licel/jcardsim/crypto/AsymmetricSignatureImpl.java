@@ -182,7 +182,8 @@ public class AsymmetricSignatureImpl extends Signature implements SignatureMessa
         this.cipherAlgorithm = cipherAlgorithm;
         this.paddingAlgorithm = paddingAlgorithm;
         isRecovery = false;
-        if (cipherAlgorithm == SignatureProxy.PREVIEW_SIG_CIPHER_ML_DSA) {
+        if (cipherAlgorithm == SignatureProxy.PREVIEW_SIG_CIPHER_ML_DSA
+                || cipherAlgorithm == SignatureProxy.PREVIEW_SIG_CIPHER_ML_DSA_EXPAND_SEED) {
             if (messageDigestAlgorithm != MessageDigest.ALG_NULL || paddingAlgorithm != Cipher.PAD_NULL) {
                 CryptoException.throwIt(CryptoException.NO_SUCH_ALGORITHM);
             }
@@ -302,7 +303,8 @@ public class AsymmetricSignatureImpl extends Signature implements SignatureMessa
             if (!validKey) {
                 CryptoException.throwIt(CryptoException.ILLEGAL_VALUE);
             }
-            if (theMode == MODE_SIGN && ((MLDSAPrivateKeyImpl) theKey).isSeed()) {
+            if (theMode == MODE_SIGN && ((MLDSAPrivateKeyImpl) theKey).isSeed()
+                    && cipherAlgorithm != SignatureProxy.PREVIEW_SIG_CIPHER_ML_DSA_EXPAND_SEED) {
                 CryptoException.throwIt(CryptoException.ILLEGAL_USE);
             }
         }

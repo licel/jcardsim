@@ -17,6 +17,7 @@ package com.licel.jcardsim.crypto;
 
 import com.licel.jcardsim.crypto.MLDSAKeyImpl.ParameterSet;
 import com.licel.jcardsim.crypto.MLDSAPrivateKeyImpl.Form;
+import java.util.Arrays;
 import javacard.security.CryptoException;
 import javacard.security.Key;
 import javacard.security.KeyPair;
@@ -28,6 +29,7 @@ import junit.framework.TestCase;
 /** Exercise the transformed Java Card Signature API with both SDK profiles. */
 public class MLDSASignatureImplTest extends TestCase {
     private static final byte PREVIEW_SIG_CIPHER_ML_DSA = 0x15;
+    private static final byte PREVIEW_SIG_CIPHER_ML_DSA_EXPAND_SEED = 0x17;
     private static final short ZERO = 0;
 
     private static Signature createSignature() {
@@ -78,6 +80,68 @@ public class MLDSASignatureImplTest extends TestCase {
         pair.genKeyPair();
         signature.init(pair.getPublic(), Signature.MODE_VERIFY);
         assertFalse(signature.verify(message, (short) 1, (short) 4, out, (short) 1, length));
+    }
+
+    public void testExpandSeed() {
+        checkExpandSeed(ParameterSet.ML_DSA_44, (short) 2420);
+        checkExpandSeed(ParameterSet.ML_DSA_65, (short) 3309);
+        checkExpandSeed(ParameterSet.ML_DSA_87, (short) 4627);
+    }
+
+    private static void checkExpandSeed(ParameterSet set, short length) {
+        MLDSAPublicKeyImpl pub = new MLDSAPublicKeyImpl(set);
+        MLDSAPrivateKeyImpl seed = new MLDSAPrivateKeyImpl(set, Form.SEED);
+        MLDSAPrivateKeyImpl expanded = new MLDSAPrivateKeyImpl(set, Form.EXPANDED);
+        new KeyPair(pub, seed).genKeyPair();
+        byte[] original = seed.copyEncoding();
+        assertEquals(32, original.length);
+        rejectInit(seed, Signature.MODE_SIGN, CryptoException.ILLEGAL_USE);
+
+        Signature signature = Signature.getInstance(MessageDigest.ALG_NULL,
+                PREVIEW_SIG_CIPHER_ML_DSA_EXPAND_SEED, Cipher.PAD_NULL, false);
+        assertEquals(PREVIEW_SIG_CIPHER_ML_DSA_EXPAND_SEED, signature.getCipherAlgorithm());
+        signature.init(seed, Signature.MODE_SIGN);
+        assertEquals(length, signature.getLength());
+        byte[] message = {1, 2, 3, 4};
+        byte[] out = new byte[length];
+        signature.update(message, ZERO, (short) 2);
+        assertEquals(length, signature.sign(message, (short) 2, (short) 2, out, ZERO));
+        assertTrue(Arrays.equals(original, seed.copyEncoding()));
+
+        Signature verifier = createSignature();
+        verifier.init(pub, Signature.MODE_VERIFY);
+        assertTrue(verifier.verify(message, ZERO, (short) message.length, out, ZERO, length));
+
+        // The expansion-capable variant also accepts an already expanded private key.
+        KeyPairImpl.expandPQCSeed(seed, null, expanded);
+        signature.init(expanded, Signature.MODE_SIGN);
+        assertEquals(length, signature.sign(message, ZERO, (short) message.length, out, ZERO));
+        signature.init(pub, Signature.MODE_VERIFY);
+        assertTrue(signature.verify(message, ZERO, (short) message.length, out, ZERO, length));
+        out[0] ^= 1;
+        assertFalse(signature.verify(message, ZERO, (short) message.length, out, ZERO, length));
+    }
+
+    public void testExpandSeedKeyState() {
+        MLDSAPrivateKeyImpl seed = new MLDSAPrivateKeyImpl(ParameterSet.ML_DSA_44, Form.SEED);
+        Signature signer = Signature.getInstance(MessageDigest.ALG_NULL,
+                PREVIEW_SIG_CIPHER_ML_DSA_EXPAND_SEED, Cipher.PAD_NULL, false);
+        try {
+            signer.init(seed, Signature.MODE_SIGN);
+            fail("Uninitialized seed accepted");
+        } catch (CryptoException e) {
+            assertEquals(CryptoException.UNINITIALIZED_KEY, e.getReason());
+        }
+        seed.setEncoded(new byte[32], ZERO, (short) 32);
+        signer.init(seed, Signature.MODE_SIGN);
+        byte[] out = new byte[signer.getLength()];
+        seed.clearKey();
+        try {
+            signer.sign(new byte[0], ZERO, ZERO, out, ZERO);
+            fail("Signed with a cleared seed");
+        } catch (CryptoException e) {
+            assertEquals(CryptoException.UNINITIALIZED_KEY, e.getReason());
+        }
     }
 
     public void testRepeatedOperations() {
