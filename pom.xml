@@ -82,6 +82,15 @@
                             </execution>
                         </executions>
                     </plugin>
+                    <plugin>
+                        <groupId>org.apache.maven.plugins</groupId>
+                        <artifactId>maven-surefire-plugin</artifactId>
+                        <configuration>
+                            <environmentVariables>
+                                <JC_CLASSIC_HOME>${env.JC_CLASSIC_HOME}</JC_CLASSIC_HOME>
+                            </environmentVariables>
+                        </configuration>
+                    </plugin>
                 </plugins>
             </build>
         </profile>
