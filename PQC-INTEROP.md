@@ -2,6 +2,34 @@
 
 JCardSim implements ML-KEM and ML-DSA once. With Java Card 3.0.5, the PQC interfaces stay internal, so you can test both algorithms against Java without the Preview API. With Java Card 3.2 Preview, `JavaCardApiProcessor` maps the internal proxies to the Preview API at build time, so applets can use the same implementation.
 
+## Supported PQC features
+
+| Algorithm | Parameter sets | Private key seed | Preview test applet |
+| --- | --- | --- | --- |
+| ML-KEM | ML-KEM-512, ML-KEM-768, ML-KEM-1024 | 64 bytes | [MLKEMApplet](https://github.com/licel/jcardsim/blob/master/src/test/preview/applets/MLKEMApplet.java) |
+| ML-DSA | ML-DSA-44, ML-DSA-65, ML-DSA-87 | 32 bytes | [MLDSASignatureApplet](https://github.com/licel/jcardsim/blob/master/src/test/preview/applets/MLDSASignatureApplet.java) |
+
+The test suite covers both algorithms with NIST ACVP vectors and checks interoperability with Java in both directions.
+
+### Key management
+
+- Create keys with `PQCKeyFactory.buildKey()` and generate key pairs with `PQCKeyFactory.generateKeyPair()` or `KeyPair.genKeyPair()`.
+- Expand a seed into a public key, an expanded private key, or both.
+- Import and export raw public keys, private key seeds and expanded private keys with `EncodableKey`.
+- Store keys in persistent memory or in transient memory that clears on reset or deselection.
+
+### ML-KEM
+
+- Use one `KEM` instance for encapsulation, decapsulation or both. The factory supports `KEM.ALG_ML_KEM`. DHKEM is currently unsupported.
+- Encapsulate with a public key object or its encoded bytes. Decapsulate with an expanded private key or use `KEM.MODE_EXPAND` to expand a seed before use.
+- Write the 32-byte shared secret to a byte array or load a selected range into a compatible `SecretKey`.
+
+### ML-DSA
+
+- Sign and verify messages in one call or incrementally with `Signature.update()`. An optional context can contain up to 255 bytes.
+- In external μ mode, pass the complete 64-byte message representative to `sign()` or `verify()` in one call.
+- Sign with an expanded private key or sign from a seed using `SIG_CIPHER_ML_DSA_EXPAND_SEED` or `SIG_CIPHER_ML_DSA_EXTERNAL_MU_EXPAND_SEED`.
+
 ## Choose a JDK
 
 Check `mvn -version`. For all 12 tests, use one of these LTS releases or a later update in the same release line.
