@@ -19,6 +19,7 @@ import com.licel.jcardsim.crypto.MLKEMKeyImpl.ParameterSet;
 import java.io.BufferedReader;
 import java.io.InputStream;
 import java.io.InputStreamReader;
+import java.lang.reflect.Field;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.util.Arrays;
@@ -28,11 +29,13 @@ import java.util.zip.GZIPInputStream;
 import javacard.security.CryptoException;
 import junit.framework.TestCase;
 import org.bouncycastle.crypto.kems.MLKEMExtractor;
+import org.bouncycastle.crypto.kems.MLKEMGenerator;
+import org.bouncycastle.crypto.prng.FixedSecureRandom;
 
 import static com.licel.jcardsim.crypto.MLKEMPrivateKeyImpl.Form.EXPANDED;
 import static com.licel.jcardsim.crypto.MLKEMPrivateKeyImpl.Form.SEED;
 
-/** FIPS 203 cases from the NIST ACVP projections identified in the README. */
+/** FIPS 203 vectors from usnistgov/ACVP-Server at 975de31eb83d87039ec88934fdc47d8c312b892d. */
 public class MLKEMKeyVectorsTest extends TestCase {
     private static final short ZERO = 0;
 
@@ -50,6 +53,10 @@ public class MLKEMKeyVectorsTest extends TestCase {
 
     public void testPrivateKeyValidationVectors() throws Exception {
         runCases("privatecheck", 10);
+    }
+
+    public void testEncapsulationVectors() throws Exception {
+        runCases("encap", 25);
     }
 
     public void testDecapsulationVectors() throws Exception {
@@ -73,6 +80,7 @@ public class MLKEMKeyVectorsTest extends TestCase {
                 assertTrue("Duplicate " + id, seen.add(id));
                 try {
                     if ("keygen".equals(operation)) checkExpansion(set, r);
+                    else if ("encap".equals(operation)) checkEncapsulation(set, r);
                     else if ("decap".equals(operation)) checkDecapsulation(set, r);
                     else checkValidation(set, r);
                 } catch (AssertionError | Exception failure) {
@@ -97,6 +105,33 @@ public class MLKEMKeyVectorsTest extends TestCase {
         MessageDigest sha256 = MessageDigest.getInstance("SHA-256");
         assertTrue("ek digest", Arrays.equals(hex(r[5]), sha256.digest(ek)));
         assertTrue("dk digest", Arrays.equals(hex(r[6]), sha256.digest(dk)));
+    }
+
+    private void checkEncapsulation(ParameterSet set, String[] r) throws Exception {
+        byte[] ek = hex(r[4]);
+        byte[] m = hex(r[5]);
+        byte[] expectedCipherText = hex(r[6]);
+        byte[] expectedSecret = hex(r[7]);
+        assertEquals(32, m.length);
+        MLKEMPublicKeyImpl pub = new MLKEMPublicKeyImpl(set);
+        pub.setEncoded(ek, ZERO, (short) ek.length);
+        MLKEMImpl kem = MLKEMImpl.create(set.name, MLKEMImpl.PREVIEW_MODE_ENCAPSULATION);
+
+        // Supply the same ACVP randomness m to both overloads on this test instance only.
+        Field generator = MLKEMImpl.class.getDeclaredField("generator");
+        generator.setAccessible(true);
+        for (int i = 0; i < 2; i++) {
+            FixedSecureRandom random = new FixedSecureRandom(m);
+            generator.set(kem, new MLKEMGenerator(random));
+            byte[] cipherText = new byte[kem.cipherTextSize()];
+            byte[] secret = new byte[kem.sharedSecretSize()];
+            short written = i == 0 ? kem.encapsulate(pub, cipherText, ZERO, secret, ZERO)
+                    : kem.encapsulate(ek, ZERO, (short) ek.length, cipherText, ZERO, secret, ZERO);
+            assertEquals(expectedCipherText.length, written);
+            assertTrue("Unused ACVP randomness", random.isExhausted());
+            assertTrue("Ciphertext", Arrays.equals(expectedCipherText, cipherText));
+            assertTrue("Shared secret", Arrays.equals(expectedSecret, secret));
+        }
     }
 
     private void checkDecapsulation(ParameterSet set, String[] r) {
