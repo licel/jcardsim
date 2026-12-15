@@ -263,6 +263,104 @@ public class MLDSASignatureImplTest extends TestCase {
         assertTrue(signature.verify(input, ZERO, (short) 64, out, ZERO, n));
     }
 
+    public void testContext() {
+        checkContext(ParameterSet.ML_DSA_44);
+        checkContext(ParameterSet.ML_DSA_65);
+        checkContext(ParameterSet.ML_DSA_87);
+    }
+
+    private static void checkContext(ParameterSet set) {
+        MLDSAPublicKeyImpl pub = new MLDSAPublicKeyImpl(set);
+        MLDSAPrivateKeyImpl seed = new MLDSAPrivateKeyImpl(set, Form.SEED);
+        MLDSAPrivateKeyImpl expanded = new MLDSAPrivateKeyImpl(set, Form.EXPANDED);
+        new KeyPair(pub, seed).genKeyPair();
+        KeyPairImpl.expandPQCSeed(seed, null, expanded);
+
+        byte[] message = {1, 2, 3, 4};
+        byte[] out = new byte[set.signatureBytes];
+        short[] lengths = {0, 1, 254, 255};
+        MLDSAPrivateKeyImpl[] keys = {expanded, seed};
+        for (int i = 0; i < keys.length; i++) {
+            Signature signer = createSignature(keys[i].isSeed());
+            Signature verifier = createSignature(keys[i].isSeed());
+            for (int j = 0; j < lengths.length; j++) {
+                short len = lengths[j];
+                byte[] context = new byte[len];
+                for (int k = 0; k < len; k++) context[k] = (byte) (k + 1);
+                byte[] buffer = new byte[len + 2];
+                System.arraycopy(context, 0, buffer, 1, len);
+                signer.init(keys[i], Signature.MODE_SIGN, buffer, (short) 1, len);
+                Arrays.fill(buffer, (byte) 0);
+                signer.update(message, ZERO, (short) 2);
+                short n = signer.sign(message, (short) 2, (short) 2, out, ZERO);
+
+                verifier.init(pub, Signature.MODE_VERIFY, context, ZERO, len);
+                verifier.update(message, ZERO, (short) 1);
+                assertTrue(verifier.verify(message, (short) 1, (short) 3, out, ZERO, n));
+                // Verification must now use the empty context.
+                assertEquals(len == 0, verifier.verify(message, ZERO, (short) message.length, out, ZERO, n));
+            }
+        }
+    }
+
+    public void testContextReset() {
+        KeyPair pair = generate(ParameterSet.ML_DSA_44);
+        Signature signer = createSignature();
+        Signature verifier = createSignature();
+        byte[] message = {1, 2, 3};
+        short length = (short) message.length;
+        byte[] context = {4, 5};
+        signer.init(pair.getPrivate(), Signature.MODE_SIGN, context, ZERO, (short) 2);
+        byte[] contextual = new byte[signer.getLength()];
+        byte[] plain = new byte[signer.getLength()];
+        short n = signer.sign(message, ZERO, length, contextual, ZERO);
+        assertEquals(n, signer.sign(message, ZERO, length, plain, ZERO));
+
+        // The second signature and the operation after a mismatch use the default context.
+        context[1] ^= 1;
+        verifier.init(pair.getPublic(), Signature.MODE_VERIFY, context, ZERO, (short) 2);
+        assertFalse(verifier.verify(message, ZERO, length, contextual, ZERO, n));
+        assertTrue(verifier.verify(message, ZERO, length, plain, ZERO, n));
+        verifier.init(pair.getPublic(), Signature.MODE_VERIFY);
+        assertTrue(verifier.verify(message, ZERO, length, plain, ZERO, n));
+
+        // Explicit reinitialization must discard both the context and any partial message.
+        signer.init(pair.getPrivate(), Signature.MODE_SIGN, context, ZERO, (short) 2);
+        signer.update(message, ZERO, length);
+        signer.init(pair.getPrivate(), Signature.MODE_SIGN);
+        n = signer.sign(message, ZERO, length, plain, ZERO);
+        assertTrue(verifier.verify(message, ZERO, length, plain, ZERO, n));
+    }
+
+    public void testInvalidContext() {
+        KeyPair pair = generate(ParameterSet.ML_DSA_44);
+        rejectContext(createSignature(), pair.getPrivate(), Signature.MODE_SIGN,
+                (short) -1, CryptoException.ILLEGAL_VALUE);
+        rejectContext(createSignature(true), pair.getPublic(), Signature.MODE_VERIFY,
+                (short) 256, CryptoException.ILLEGAL_VALUE);
+        rejectContext(createSignature(), pair.getPublic(), Signature.MODE_SIGN,
+                (short) 1, CryptoException.ILLEGAL_VALUE);
+        MLDSAPrivateKeyImpl seed = new MLDSAPrivateKeyImpl(ParameterSet.ML_DSA_44, Form.SEED);
+        rejectContext(createSignature(true), seed, Signature.MODE_SIGN,
+                (short) 1, CryptoException.UNINITIALIZED_KEY);
+        seed.setEncoded(new byte[32], ZERO, (short) 32);
+        rejectContext(createSignature(), seed, Signature.MODE_SIGN,
+                (short) 1, CryptoException.ILLEGAL_USE);
+        rejectContext(createExternalMuSignature(false), pair.getPublic(), Signature.MODE_VERIFY,
+                ZERO, CryptoException.ILLEGAL_VALUE);
+        rejectContext(createExternalMuSignature(true), pair.getPublic(), Signature.MODE_VERIFY,
+                ZERO, CryptoException.ILLEGAL_VALUE);
+    }
+
+    private static void rejectContext(Signature signature, Key key, byte mode, short len, short reason) {
+        try {
+            signature.init(key, mode, new byte[256], ZERO, len);
+            fail("Invalid context initialization accepted");
+        } catch (CryptoException e) {
+            assertEquals(reason, e.getReason());
+        }
+    }
+
     public void testRepeatedOperations() {
         KeyPair pair = generate(ParameterSet.ML_DSA_65);
         Signature signer = createSignature();

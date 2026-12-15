@@ -25,6 +25,7 @@ import javacard.security.SignatureMessageRecovery;
 import javacard.security.MessageDigest;
 import javacardx.crypto.Cipher;
 
+import org.bouncycastle.crypto.CipherParameters;
 import org.bouncycastle.crypto.DataLengthException;
 import org.bouncycastle.crypto.Digest;
 import org.bouncycastle.crypto.Signer;
@@ -38,6 +39,7 @@ import org.bouncycastle.crypto.digests.SHA256Digest;
 import org.bouncycastle.crypto.digests.SHA384Digest;
 import org.bouncycastle.crypto.digests.SHA512Digest;
 import org.bouncycastle.crypto.engines.RSAEngine;
+import org.bouncycastle.crypto.params.ParametersWithContext;
 import org.bouncycastle.crypto.params.ParametersWithRandom;
 import org.bouncycastle.crypto.signers.*;
 
@@ -189,7 +191,7 @@ public class AsymmetricSignatureImpl extends Signature implements SignatureMessa
             if (messageDigestAlgorithm != MessageDigest.ALG_NULL || paddingAlgorithm != Cipher.PAD_NULL) {
                 CryptoException.throwIt(CryptoException.NO_SUCH_ALGORITHM);
             }
-            engine = new MLDSASigner();
+            engine = isExternalMu() ? new MLDSASigner() : new MLDSAContextSigner();
             return;
         }
         if (isRawECDSAWithoutHash()) {
@@ -343,7 +345,47 @@ public class AsymmetricSignatureImpl extends Signature implements SignatureMessa
     }
 
     public void init(Key theKey, byte theMode, byte[] bArray, short bOff, short bLen) throws CryptoException {
-        CryptoException.throwIt(CryptoException.ILLEGAL_VALUE);
+        if (!(engine instanceof MLDSAContextSigner) || bLen < 0 || bLen > 255) {
+            CryptoException.throwIt(CryptoException.ILLEGAL_VALUE);
+        }
+        byte[] context = new byte[bLen];
+        Util.arrayCopyNonAtomic(bArray, bOff, context, (short) 0, bLen);
+        MLDSAContextSigner signer = (MLDSAContextSigner) engine;
+        signer.context = bLen == 0 ? null : context;
+        try {
+            init(theKey, theMode);
+        } finally {
+            signer.context = null;
+        }
+    }
+
+    private static final class MLDSAContextSigner extends MLDSASigner {
+        private byte[] context;
+        private CipherParameters defaultParameters;
+        private boolean forSigning;
+
+        public void init(boolean forSigning, CipherParameters params) {
+            // BC calls reset() inside init(), before the first message.
+            defaultParameters = null;
+            if (context == null) {
+                super.init(forSigning, params);
+            } else {
+                super.init(forSigning, new ParametersWithContext(params, context));
+                this.forSigning = forSigning;
+                defaultParameters = params;
+            }
+        }
+
+        public void reset() {
+            if (defaultParameters == null) {
+                super.reset();
+            } else {
+                // Restore the empty context with the same key and random source.
+                CipherParameters params = defaultParameters;
+                defaultParameters = null;
+                super.init(forSigning, params);
+            }
+        }
     }
 
     public short getLength() throws CryptoException {
