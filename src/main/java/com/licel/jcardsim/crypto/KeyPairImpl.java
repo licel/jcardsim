@@ -114,6 +114,7 @@ public final class KeyPairImpl {
         } else {
             generator = new MLDSAKeyPairGenerator();
         }
+        rnd.setSeed(SecureRandom.getSeed(32));
         generator.init(((KeyImpl) publicKey).getKeyGenerationParameters(rnd));
         publicKey.clearKey();
         privateKey.clearKey();
