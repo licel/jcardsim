@@ -25,25 +25,41 @@ import java.net.URL;
 import java.net.URLClassLoader;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.security.KeyPair;
+import java.security.KeyPairGenerator;
+import java.security.NoSuchAlgorithmException;
+import java.security.Security;
 import java.util.Arrays;
 import java.util.jar.JarEntry;
 import java.util.jar.JarOutputStream;
+import javax.smartcardio.CommandAPDU;
+import javax.smartcardio.ResponseAPDU;
 import javax.tools.ToolProvider;
 import javacard.framework.AID;
+import javacard.framework.ISO7816;
 import javacard.framework.JCSystem;
 import javacard.security.AlgorithmParameterSpec;
 import javacard.security.CryptoException;
 import javacard.security.KeyBuilder;
 import javacard.security.NamedParameterSpec;
+import javacard.security.Signature;
 import javacardx.security.pqc.*;
+import org.bouncycastle.crypto.params.MLDSAPrivateKeyParameters;
+import org.bouncycastle.crypto.util.PrivateKeyFactory;
 import org.junit.BeforeClass;
 import org.junit.Test;
 import static org.junit.Assert.*;
+import static org.junit.Assume.assumeNoException;
+import static org.junit.Assume.assumeTrue;
 
 /** Compile applets against the SDK alone and install the resulting JAR through jCardSim. */
 public class PQCKeyFactoryAppletTest {
     private static final Path API = Path.of(System.getenv("JC_CLASSIC_HOME"), "lib", "api_classic-preview.jar");
     private static final String FACTORY = "javacardx.security.pqc.PQCKeyFactory";
+    private static final byte[] ML_DSA_CIPHERS = {
+        Signature.SIG_CIPHER_ML_DSA, Signature.SIG_CIPHER_ML_DSA_EXPAND_SEED,
+        Signature.SIG_CIPHER_ML_DSA_EXTERNAL_MU, Signature.SIG_CIPHER_ML_DSA_EXTERNAL_MU_EXPAND_SEED
+    };
     private static byte[] applets;
 
     @BeforeClass
@@ -55,10 +71,12 @@ public class PQCKeyFactoryAppletTest {
         assertEquals(0, ToolProvider.getSystemJavaCompiler().run(null, null, null,
                 "-proc:none", "-source", "8", "-target", "8", "-Xlint:-options",
                 "-classpath", API.toString(), "-d", classes.toString(),
-                sources.resolve("FactoryApplet.java").toString(), sources.resolve("SeedApplet.java").toString()));
+                sources.resolve("FactoryApplet.java").toString(), sources.resolve("SeedApplet.java").toString(),
+                sources.resolve("MLDSASignatureApplet.java").toString()));
         ByteArrayOutputStream bytes = new ByteArrayOutputStream();
         try (JarOutputStream jar = new JarOutputStream(bytes)) {
-            for (String name : new String[]{"preview/FactoryApplet.class", "preview/SeedApplet.class"}) {
+            for (String name : new String[]{"preview/FactoryApplet.class", "preview/SeedApplet.class",
+                    "preview/MLDSASignatureApplet.class"}) {
                 jar.putNextEntry(new JarEntry(name));
                 Files.copy(classes.resolve(name), jar);
                 jar.closeEntry();
@@ -135,9 +153,13 @@ public class PQCKeyFactoryAppletTest {
     }
 
     private Simulator install(String name) {
+        return install(name, new byte[0]);
+    }
+
+    private Simulator install(String name, byte[] params) {
         Simulator sim = new Simulator(new SimulatorRuntime());
         AID aid = AIDUtil.create("F0505143460101");
-        sim.installApplet(aid, "preview." + name, applets, new byte[0], (short) 0, (byte) 0);
+        sim.installApplet(aid, "preview." + name, applets, params, (short) 0, (byte) params.length);
         assertTrue(sim.selectApplet(aid));
         return sim;
     }
@@ -195,5 +217,108 @@ public class PQCKeyFactoryAppletTest {
             expected[length] = (byte) 0x90;
             assertArrayEquals(expected, sim.transmitCommand(command));
         }
+    }
+
+    @Test
+    public void testMLDSASignatureApplet() {
+        checkSignatures(NamedParameterSpec.ML_DSA_44, 2420);
+        checkSignatures(NamedParameterSpec.ML_DSA_65, 3309);
+        checkSignatures(NamedParameterSpec.ML_DSA_87, 4627);
+    }
+
+    private void checkSignatures(short name, int length) {
+        byte[] seed = new byte[32];
+        for (int i = 0; i < seed.length; i++) seed[i] = (byte) (i + 1);
+        for (int i = 0; i < ML_DSA_CIPHERS.length; i++) {
+            byte cipher = ML_DSA_CIPHERS[i];
+            Simulator sim = installSignatureApplet(name, cipher, seed);
+            byte[] input = new byte[isExternalMu(cipher) ? 64 : 5];
+            byte[] signature = sign(sim, input, length);
+            assertEquals(0x9000, verify(sim, input, signature));
+            input[0] ^= 1;
+            assertEquals(ISO7816.SW_DATA_INVALID, verify(sim, input, signature));
+            input[0] ^= 1;
+            signature[0] ^= 1;
+            assertEquals(ISO7816.SW_DATA_INVALID, verify(sim, input, signature));
+        }
+    }
+
+    @Test
+    public void testJavaMLDSA44Applet() throws Exception {
+        checkJavaSignatures("ML-DSA-44", NamedParameterSpec.ML_DSA_44, 2420);
+    }
+
+    @Test
+    public void testJavaMLDSA65Applet() throws Exception {
+        checkJavaSignatures("ML-DSA-65", NamedParameterSpec.ML_DSA_65, 3309);
+    }
+
+    @Test
+    public void testJavaMLDSA87Applet() throws Exception {
+        checkJavaSignatures("ML-DSA-87", NamedParameterSpec.ML_DSA_87, 4627);
+    }
+
+    private void checkJavaSignatures(String algorithm, short name, int length) throws Exception {
+        assertNull("BC must be unregistered for interoperability tests", Security.getProvider("BC"));
+        KeyPairGenerator generator;
+        java.security.Signature javaSignature;
+        try {
+            generator = KeyPairGenerator.getInstance(algorithm);
+            javaSignature = java.security.Signature.getInstance(algorithm);
+        } catch (NoSuchAlgorithmException missing) {
+            assumeNoException(algorithm + " unavailable", missing);
+            return;
+        }
+        KeyPair pair = generator.generateKeyPair();
+        MLDSAPrivateKeyParameters key = (MLDSAPrivateKeyParameters)
+                PrivateKeyFactory.createKey(pair.getPrivate().getEncoded());
+        // The test applet imports a seed. Expanded-only encodings cannot supply one.
+        byte[] seed = key.getSeed();
+        assumeTrue(algorithm + " provider does not export a seed", seed != null);
+        assertEquals(32, seed.length);
+        byte[] message = {0, 1, 2, 3, (byte) 0xff};
+        byte[] mu = MLDSAJavaInteropTest.calculateMu(key.getPublicKey(), message);
+        javaSignature.initSign(pair.getPrivate());
+        javaSignature.update(message);
+        byte[] fromJava = javaSignature.sign();
+        javaSignature.initVerify(pair.getPublic());
+        for (int i = 0; i < ML_DSA_CIPHERS.length; i++) {
+            byte cipher = ML_DSA_CIPHERS[i];
+            Simulator sim = installSignatureApplet(name, cipher, seed);
+            byte[] input = isExternalMu(cipher) ? mu : message;
+            assertEquals(0x9000, verify(sim, input, fromJava));
+            byte[] fromCard = sign(sim, input, length);
+            javaSignature.update(message);
+            assertTrue(algorithm, javaSignature.verify(fromCard));
+        }
+    }
+
+    private boolean isExternalMu(byte cipher) {
+        return cipher == Signature.SIG_CIPHER_ML_DSA_EXTERNAL_MU
+                || cipher == Signature.SIG_CIPHER_ML_DSA_EXTERNAL_MU_EXPAND_SEED;
+    }
+
+    private Simulator installSignatureApplet(short name, byte cipher, byte[] seed) {
+        byte[] params = new byte[35];
+        params[0] = (byte) (name >> 8);
+        params[1] = (byte) name;
+        params[2] = cipher;
+        System.arraycopy(seed, 0, params, 3, seed.length);
+        return install("MLDSASignatureApplet", params);
+    }
+
+    private byte[] sign(Simulator sim, byte[] input, int length) {
+        CommandAPDU command = new CommandAPDU(0x80, 0x30, 0, 0, input, length);
+        ResponseAPDU response = new ResponseAPDU(sim.transmitCommand(command.getBytes()));
+        assertEquals(0x9000, response.getSW());
+        assertEquals(length, response.getNr());
+        return response.getData();
+    }
+
+    private int verify(Simulator sim, byte[] input, byte[] signature) {
+        byte[] data = Arrays.copyOf(input, input.length + signature.length);
+        System.arraycopy(signature, 0, data, input.length, signature.length);
+        CommandAPDU command = new CommandAPDU(0x80, 0x32, 0, 0, data);
+        return new ResponseAPDU(sim.transmitCommand(command.getBytes())).getSW();
     }
 }

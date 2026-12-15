@@ -36,7 +36,12 @@ public class MLDSASignatureImplTest extends TestCase {
     private static final short ZERO = 0;
 
     private static Signature createSignature() {
-        return Signature.getInstance(MessageDigest.ALG_NULL, PREVIEW_SIG_CIPHER_ML_DSA, Cipher.PAD_NULL, false);
+        return createSignature(false);
+    }
+
+    static Signature createSignature(boolean expandSeed) {
+        byte cipher = expandSeed ? PREVIEW_SIG_CIPHER_ML_DSA_EXPAND_SEED : PREVIEW_SIG_CIPHER_ML_DSA;
+        return Signature.getInstance(MessageDigest.ALG_NULL, cipher, Cipher.PAD_NULL, false);
     }
 
     private static KeyPair generate(ParameterSet set) {
@@ -100,8 +105,7 @@ public class MLDSASignatureImplTest extends TestCase {
         assertEquals(32, original.length);
         rejectInit(seed, Signature.MODE_SIGN, CryptoException.ILLEGAL_USE);
 
-        Signature signature = Signature.getInstance(MessageDigest.ALG_NULL,
-                PREVIEW_SIG_CIPHER_ML_DSA_EXPAND_SEED, Cipher.PAD_NULL, false);
+        Signature signature = createSignature(true);
         assertEquals(PREVIEW_SIG_CIPHER_ML_DSA_EXPAND_SEED, signature.getCipherAlgorithm());
         signature.init(seed, Signature.MODE_SIGN);
         assertEquals(length, signature.getLength());
@@ -127,8 +131,7 @@ public class MLDSASignatureImplTest extends TestCase {
 
     public void testExpandSeedKeyState() {
         MLDSAPrivateKeyImpl seed = new MLDSAPrivateKeyImpl(ParameterSet.ML_DSA_44, Form.SEED);
-        Signature signer = Signature.getInstance(MessageDigest.ALG_NULL,
-                PREVIEW_SIG_CIPHER_ML_DSA_EXPAND_SEED, Cipher.PAD_NULL, false);
+        Signature signer = createSignature(true);
         try {
             signer.init(seed, Signature.MODE_SIGN);
             fail("Uninitialized seed accepted");

@@ -23,17 +23,13 @@ import java.security.KeyPairGenerator;
 import java.security.NoSuchAlgorithmException;
 import java.security.PrivateKey;
 import java.security.PublicKey;
-import java.security.SecureRandom;
 import java.security.Security;
-import java.security.Signature;
 import java.security.spec.PKCS8EncodedKeySpec;
 import java.security.spec.X509EncodedKeySpec;
-import org.bouncycastle.crypto.AsymmetricCipherKeyPair;
-import org.bouncycastle.crypto.generators.MLDSAKeyPairGenerator;
+import javacard.security.Signature;
+import org.bouncycastle.crypto.digests.SHAKEDigest;
 import org.bouncycastle.crypto.params.MLDSAPrivateKeyParameters;
 import org.bouncycastle.crypto.params.MLDSAPublicKeyParameters;
-import org.bouncycastle.crypto.params.ParametersWithRandom;
-import org.bouncycastle.crypto.signers.MLDSASigner;
 import org.bouncycastle.crypto.util.PrivateKeyFactory;
 import org.bouncycastle.crypto.util.PrivateKeyInfoFactory;
 import org.bouncycastle.crypto.util.PublicKeyFactory;
@@ -48,8 +44,10 @@ import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assume.assumeNoException;
 
-/** Exchange keys and pure ML-DSA signatures between Java and jCardSim's BC key bindings. */
+/** Exchange ML-DSA keys and signatures between Java and the transformed Java Card API. */
 public class MLDSAJavaInteropTest {
+    private static final short ZERO = 0;
+
     @Before
     public void checkBCProviderIsAbsent() {
         assertNull("ML-DSA interoperability requires BC to be unregistered as a JCA provider",
@@ -73,17 +71,32 @@ public class MLDSAJavaInteropTest {
 
     @Test
     public void testJavaMLDSA44Signatures() throws Exception {
-        checkSignatures("ML-DSA-44", ParameterSet.ML_DSA_44, 2420);
+        checkSignatures("ML-DSA-44", ParameterSet.ML_DSA_44, 2420, false);
     }
 
     @Test
     public void testJavaMLDSA65Signatures() throws Exception {
-        checkSignatures("ML-DSA-65", ParameterSet.ML_DSA_65, 3309);
+        checkSignatures("ML-DSA-65", ParameterSet.ML_DSA_65, 3309, false);
     }
 
     @Test
     public void testJavaMLDSA87Signatures() throws Exception {
-        checkSignatures("ML-DSA-87", ParameterSet.ML_DSA_87, 4627);
+        checkSignatures("ML-DSA-87", ParameterSet.ML_DSA_87, 4627, false);
+    }
+
+    @Test
+    public void testJavaMLDSA44ExternalMu() throws Exception {
+        checkSignatures("ML-DSA-44", ParameterSet.ML_DSA_44, 2420, true);
+    }
+
+    @Test
+    public void testJavaMLDSA65ExternalMu() throws Exception {
+        checkSignatures("ML-DSA-65", ParameterSet.ML_DSA_65, 3309, true);
+    }
+
+    @Test
+    public void testJavaMLDSA87ExternalMu() throws Exception {
+        checkSignatures("ML-DSA-87", ParameterSet.ML_DSA_87, 4627, true);
     }
 
     private static void checkKeys(String algorithm, ParameterSet set) throws Exception {
@@ -129,35 +142,42 @@ public class MLDSAJavaInteropTest {
         }
     }
 
-    private static void checkSignatures(String algorithm, ParameterSet set, int length) throws Exception {
+    private static void checkSignatures(String algorithm, ParameterSet set, int length, boolean externalMu)
+            throws Exception {
         KeyFactory factory;
-        Signature javaSignature;
+        KeyPairGenerator generator;
+        java.security.Signature javaSignature;
         try {
             factory = KeyFactory.getInstance(algorithm);
-            javaSignature = Signature.getInstance(algorithm);
+            generator = KeyPairGenerator.getInstance(algorithm);
+            javaSignature = java.security.Signature.getInstance(algorithm);
         } catch (NoSuchAlgorithmException missing) {
             assumeNoException(algorithm + " signature services unavailable", missing);
             return;
         }
 
         // Start on the jCardSim side so Java must use the exported keys for real operations.
-        SecureRandom random = new SecureRandom();
         MLDSAPublicKeyImpl pub = new MLDSAPublicKeyImpl(set);
-        MLDSAKeyPairGenerator generator = new MLDSAKeyPairGenerator();
-        generator.init(pub.getKeyGenerationParameters(random));
-        AsymmetricCipherKeyPair pair = generator.generateKeyPair();
-        pub.setParameters(pair.getPublic());
+        MLDSAPrivateKeyImpl seed = new MLDSAPrivateKeyImpl(set, Form.SEED);
+        MLDSAPrivateKeyImpl expanded = new MLDSAPrivateKeyImpl(set, Form.EXPANDED);
+        new javacard.security.KeyPair(pub, seed).genKeyPair();
+        KeyPairImpl.expandPQCSeed(seed, null, expanded);
         PublicKey javaPublic = toJavaPublic(factory, pub);
+
+        // Use a separate Java-generated key for the negative checks on both sides.
+        PublicKey otherJavaPublic = generator.generateKeyPair().getPublic();
         MLDSAPublicKeyImpl other = new MLDSAPublicKeyImpl(set);
-        other.setParameters(generator.generateKeyPair().getPublic());
-        PublicKey otherJavaPublic = toJavaPublic(factory, other);
+        other.setParameters(PublicKeyFactory.createKey(otherJavaPublic.getEncoded()));
         byte[] message = {0, 1, 2, 3, (byte) 0xff};
         byte[] changed = message.clone();
         changed[0] ^= 1;
+        byte[] input = externalMu ? calculateMu(encode(pub), message) : message;
+        byte[] changedInput = externalMu ? calculateMu(encode(pub), changed) : changed;
 
         for (Form form : Form.values()) {
-            MLDSAPrivateKeyImpl key = new MLDSAPrivateKeyImpl(set, form);
-            key.setParameters(pair.getPrivate());
+            MLDSAPrivateKeyImpl key = form == Form.SEED ? seed : expanded;
+            Signature card = externalMu ? MLDSASignatureImplTest.createExternalMuSignature(key.isSeed())
+                    : MLDSASignatureImplTest.createSignature(key.isSeed());
             PrivateKey javaPrivate = toJavaPrivate(factory, key, form);
             String label = algorithm + " " + form;
 
@@ -166,22 +186,20 @@ public class MLDSAJavaInteropTest {
             javaSignature.update(message);
             byte[] fromJava = javaSignature.sign();
             assertEquals(label, length, fromJava.length);
-            MLDSASigner verifier = new MLDSASigner();
-            verifier.init(false, pub.getParameters());
-            assertTrue(label, verify(verifier, message, fromJava));
-            assertFalse(label, verify(verifier, changed, fromJava));
-            verifier.init(false, other.getParameters());
-            assertFalse(label, verify(verifier, message, fromJava));
-            verifier.init(false, pub.getParameters());
+            card.init(pub, Signature.MODE_VERIFY);
+            assertTrue(label, verify(card, input, fromJava));
+            assertFalse(label, verify(card, changedInput, fromJava));
+            card.init(other, Signature.MODE_VERIFY);
+            assertFalse(label, verify(card, input, fromJava));
+            card.init(pub, Signature.MODE_VERIFY);
             fromJava[0] ^= 1;
-            assertFalse(label, verify(verifier, message, fromJava));
+            assertFalse(label, verify(card, input, fromJava));
 
-            // Sign through the jCardSim private key. Java verifies with the imported X.509 key.
-            MLDSASigner signer = new MLDSASigner();
-            signer.init(true, new ParametersWithRandom(key.getParameters(), random));
-            signer.update(message, 0, message.length);
-            byte[] fromCard = signer.generateSignature();
-            assertEquals(label, length, fromCard.length);
+            // Java always receives the original message, even when the card signs external mu.
+            card.init(key, Signature.MODE_SIGN);
+            assertEquals(label, length, card.getLength());
+            byte[] fromCard = new byte[length];
+            assertEquals(label, length, card.sign(input, ZERO, (short) input.length, fromCard, ZERO));
             javaSignature.initVerify(javaPublic);
             javaSignature.update(message);
             assertTrue(label, javaSignature.verify(fromCard));
@@ -197,9 +215,23 @@ public class MLDSAJavaInteropTest {
         }
     }
 
-    private static boolean verify(MLDSASigner verifier, byte[] message, byte[] signature) {
-        verifier.update(message, 0, message.length);
-        return verifier.verifySignature(signature);
+    private static boolean verify(Signature card, byte[] input, byte[] signature) {
+        return card.verify(input, ZERO, (short) input.length, signature, ZERO, (short) signature.length);
+    }
+
+    // FIPS 204, pure ML-DSA with an empty context. Compute mu independently of the signer.
+    static byte[] calculateMu(byte[] pk, byte[] message) {
+        byte[] tr = new byte[64];
+        SHAKEDigest shake = new SHAKEDigest(256);
+        shake.update(pk, 0, pk.length);
+        shake.doFinal(tr, 0, tr.length);
+        shake.update(tr, 0, tr.length);
+        shake.update((byte) 0); // Pure ML-DSA
+        shake.update((byte) 0); // Context length
+        shake.update(message, 0, message.length);
+        byte[] mu = new byte[64];
+        shake.doFinal(mu, 0, mu.length);
+        return mu;
     }
 
     private static PublicKey toJavaPublic(KeyFactory factory, MLDSAPublicKeyImpl key) throws Exception {
