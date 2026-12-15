@@ -43,6 +43,7 @@ import javacard.security.CryptoException;
 import javacard.security.KeyBuilder;
 import javacard.security.NamedParameterSpec;
 import javacard.security.Signature;
+import javacardx.crypto.kem.KEM;
 import javacardx.security.pqc.*;
 import org.bouncycastle.crypto.params.MLDSAPrivateKeyParameters;
 import org.bouncycastle.crypto.util.PrivateKeyFactory;
@@ -72,11 +73,11 @@ public class PQCKeyFactoryAppletTest {
                 "-proc:none", "-source", "8", "-target", "8", "-Xlint:-options",
                 "-classpath", API.toString(), "-d", classes.toString(),
                 sources.resolve("FactoryApplet.java").toString(), sources.resolve("SeedApplet.java").toString(),
-                sources.resolve("MLDSASignatureApplet.java").toString()));
+                sources.resolve("MLDSASignatureApplet.java").toString(), sources.resolve("MLKEMApplet.java").toString()));
         ByteArrayOutputStream bytes = new ByteArrayOutputStream();
         try (JarOutputStream jar = new JarOutputStream(bytes)) {
             for (String name : new String[]{"preview/FactoryApplet.class", "preview/SeedApplet.class",
-                    "preview/MLDSASignatureApplet.class"}) {
+                    "preview/MLDSASignatureApplet.class", "preview/MLKEMApplet.class"}) {
                 jar.putNextEntry(new JarEntry(name));
                 Files.copy(classes.resolve(name), jar);
                 jar.closeEntry();
@@ -102,7 +103,8 @@ public class PQCKeyFactoryAppletTest {
         URL simulator = Simulator.class.getProtectionDomain().getCodeSource().getLocation();
         try (URLClassLoader sdk = new URLClassLoader(new URL[]{API.toUri().toURL()}, null)) {
             for (Class<?> type : new Class<?>[]{EncodableKey.class, MLKEMPublicKey.class, MLKEMPrivateKey.class,
-                    MLDSAPublicKey.class, MLDSAPrivateKey.class, NamedParameterSpec.class, PQCKeyFactory.class}) {
+                    MLDSAPublicKey.class, MLDSAPrivateKey.class, NamedParameterSpec.class, PQCKeyFactory.class,
+                    AlgorithmParameterSpec.class, KEM.class, KEM.Encapsulator.class, KEM.Decapsulator.class}) {
                 assertEquals(simulator, type.getProtectionDomain().getCodeSource().getLocation());
                 String proxy = "com/licel/jcardsim/crypto/" + type.getSimpleName() + "Proxy.class";
                 assertNull(proxy, loader.getResource(proxy));
@@ -216,6 +218,69 @@ public class PQCKeyFactoryAppletTest {
             byte[] expected = Arrays.copyOfRange(command, 5, 5 + length + 2);
             expected[length] = (byte) 0x90;
             assertArrayEquals(expected, sim.transmitCommand(command));
+        }
+    }
+
+    @Test
+    public void testMLKEMApplet() {
+        checkKEM(NamedParameterSpec.ML_KEM_512, 768);
+        checkKEM(NamedParameterSpec.ML_KEM_768, 1088);
+        checkKEM(NamedParameterSpec.ML_KEM_1024, 1568);
+    }
+
+    private Simulator installKEM(short name, short mode) {
+        byte[] data = new byte[68];
+        data[0] = (byte) (name >> 8);
+        data[1] = (byte) name;
+        data[2] = (byte) (mode >> 8);
+        data[3] = (byte) mode;
+        for (int i = 4; i < data.length; i++) data[i] = (byte) i;
+        return install("MLKEMApplet", data);
+    }
+
+    private void checkKEM(short name, int size) {
+        short both = KEM.MODE_ENCAPSULATION | KEM.MODE_DECAPSULATION;
+        Simulator sender = installKEM(name, KEM.MODE_ENCAPSULATION);
+        for (short mode : new short[]{KEM.MODE_DECAPSULATION, KEM.MODE_DECAPSULATION | KEM.MODE_EXPAND,
+                both, (short) (both | KEM.MODE_EXPAND)}) {
+            Simulator receiver = installKEM(name, mode);
+            Simulator enc = (mode & KEM.MODE_ENCAPSULATION) == 0 ? sender : receiver;
+            CommandAPDU command = new CommandAPDU(0x80, 0x40, 0, 0, size + 32);
+            ResponseAPDU response = new ResponseAPDU(enc.transmitCommand(command.getBytes()));
+            assertEquals(0x9000, response.getSW());
+            assertEquals(size + 32, response.getNr());
+            byte[] ct = Arrays.copyOf(response.getData(), size);
+            byte[] expected = Arrays.copyOfRange(response.getData(), size, size + 32);
+            for (int seed = 0; seed < 2; seed++) {
+                command = new CommandAPDU(0x80, 0x42, seed, 0, ct, 32);
+                response = new ResponseAPDU(receiver.transmitCommand(command.getBytes()));
+                if (seed == 1 && (mode & KEM.MODE_EXPAND) == 0) {
+                    assertEquals(0x6A00 | CryptoException.ILLEGAL_VALUE, response.getSW());
+                } else {
+                    assertEquals(0x9000, response.getSW());
+                    assertArrayEquals(expected, response.getData());
+                }
+            }
+        }
+    }
+
+    @Test
+    public void testKEMFactoryErrors() {
+        NamedParameterSpec params = NamedParameterSpec.getInstance(NamedParameterSpec.ML_KEM_768);
+        rejectKEM(KEM.ALG_DHKEM, params, KEM.MODE_ENCAPSULATION, CryptoException.NO_SUCH_ALGORITHM);
+        rejectKEM(KEM.ALG_ML_KEM, NamedParameterSpec.getInstance(NamedParameterSpec.ML_DSA_44),
+                KEM.MODE_ENCAPSULATION, CryptoException.NO_SUCH_ALGORITHM);
+        for (short mode : new short[]{0, KEM.MODE_EXPAND, KEM.MODE_EXPAND | KEM.MODE_ENCAPSULATION, 5}) {
+            rejectKEM(KEM.ALG_ML_KEM, params, mode, CryptoException.ILLEGAL_VALUE);
+        }
+    }
+
+    private void rejectKEM(short algorithm, AlgorithmParameterSpec params, short mode, short reason) {
+        try {
+            KEM.getInstance(algorithm, params, mode);
+            fail("Unsupported KEM configuration accepted");
+        } catch (CryptoException e) {
+            assertEquals(reason, e.getReason());
         }
     }
 

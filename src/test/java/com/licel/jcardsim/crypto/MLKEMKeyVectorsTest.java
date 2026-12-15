@@ -104,6 +104,11 @@ public class MLKEMKeyVectorsTest extends TestCase {
         load(key, r[4]);
         byte[] actual = new MLKEMExtractor(key.getParameters()).extractSecret(hex(r[5]));
         assertTrue("Shared secret", Arrays.equals(hex(r[6]), actual));
+
+        MLKEMImpl kem = MLKEMImpl.create(set.name, MLKEMImpl.PREVIEW_MODE_DECAPSULATION);
+        byte[] shared = new byte[kem.sharedSecretSize()];
+        assertEquals(shared.length, kem.decapsulate(key, hex(r[5]), ZERO, shared, ZERO));
+        assertTrue("ML-KEM decapsulation", Arrays.equals(hex(r[6]), shared));
     }
 
     private void checkValidation(ParameterSet set, String[] r) {

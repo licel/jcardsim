@@ -106,6 +106,9 @@ public class MLKEMJavaInteropTest {
         byte[] rejected = decapsulate(dec, damaged);
         assertFalse(MessageDigest.isEqual(secret, rejected));
 
+        MLKEMImpl card = MLKEMImpl.create(set.name, (short) (MLKEMImpl.PREVIEW_MODE_ENCAPSULATION
+                | MLKEMImpl.PREVIEW_MODE_DECAPSULATION | MLKEMImpl.PREVIEW_MODE_EXPAND));
+        byte[] cardSecret = new byte[card.sharedSecretSize()];
         for (MLKEMPrivateKeyImpl.Form form : MLKEMPrivateKeyImpl.Form.values()) {
             MLKEMPrivateKeyImpl key = new MLKEMPrivateKeyImpl(set, form);
             load(key, form == MLKEMPrivateKeyImpl.Form.SEED
@@ -116,9 +119,18 @@ public class MLKEMJavaInteropTest {
             MLKEMExtractor extractor = new MLKEMExtractor(new MLKEMPrivateKeyParameters(bc, encode(key)));
             assertArrayEquals(algorithm + " " + form, secret, extractor.extractSecret(ct));
             assertArrayEquals("Implicit rejection", rejected, extractor.extractSecret(damaged));
+
+            assertEquals(cardSecret.length, card.decapsulate(key, ct, ZERO, cardSecret, ZERO));
+            assertArrayEquals(algorithm + " " + form, secret, cardSecret);
+            assertEquals(cardSecret.length, card.decapsulate(key, damaged, ZERO, cardSecret, ZERO));
+            assertArrayEquals("Implicit rejection", rejected, cardSecret);
         }
 
         // Encapsulate with the imported public key. Java decapsulates.
+        byte[] cardCipherText = new byte[card.cipherTextSize()];
+        assertEquals(cardCipherText.length, card.encapsulate(pub, cardCipherText, ZERO, cardSecret, ZERO));
+        assertArrayEquals(cardSecret, decapsulate(dec, cardCipherText));
+
         MLKEMGenerator encapsulator = new MLKEMGenerator(new SecureRandom());
         SecretWithEncapsulation wrapped = encapsulator.generateEncapsulated(
                 new MLKEMPublicKeyParameters(bc, encode(pub)));

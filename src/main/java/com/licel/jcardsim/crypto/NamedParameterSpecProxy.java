@@ -18,7 +18,7 @@ package com.licel.jcardsim.crypto;
 import javacard.security.CryptoException;
 
 /** The six named parameter sets supported by the PQC key factory. */
-public final class NamedParameterSpecProxy {
+public final class NamedParameterSpecProxy implements AlgorithmParameterSpecProxy {
     static final short PREVIEW_ML_KEM_512 = 0x0501;
     static final short PREVIEW_ML_KEM_768 = 0x0502;
     static final short PREVIEW_ML_KEM_1024 = 0x0503;

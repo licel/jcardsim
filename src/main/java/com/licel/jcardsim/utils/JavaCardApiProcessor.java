@@ -164,11 +164,21 @@ public class JavaCardApiProcessor {
         proxyClass(buildDir, "com.licel.jcardsim.crypto.NamedParameterSpecProxy", "javacard.security.NamedParameterSpec", false);
         proxyClass(buildDir, "com.licel.jcardsim.crypto.PQCKeyFactoryProxy", "javacardx.security.pqc.PQCKeyFactory", false);
 
+        boolean kem = Files.isRegularFile(root.resolve("javacardx/crypto/kem/KEM.class"));
+        if (kem) {
+            interfaces.put(crypto + "AlgorithmParameterSpecProxy", "javacard/security/AlgorithmParameterSpec");
+            interfaces.put(crypto + "KEMProxy$Encapsulator", "javacardx/crypto/kem/KEM$Encapsulator");
+            interfaces.put(crypto + "KEMProxy$Decapsulator", "javacardx/crypto/kem/KEM$Decapsulator");
+        }
+
         // Keep the SDK interfaces intact. Remap consumers, including the return
         // descriptor and getInstance() call in each getParams() implementation.
         Map<String, String> types = new HashMap<String, String>(interfaces);
         types.put(crypto + "NamedParameterSpecProxy", "javacard/security/NamedParameterSpec");
         types.put(crypto + "PQCKeyFactoryProxy", "javacardx/security/pqc/PQCKeyFactory");
+        if (kem) {
+            types.put(crypto + "KEMProxy", "javacardx/crypto/kem/KEM");
+        }
         SimpleRemapper mapper = new SimpleRemapper(types);
         String[] names = types.keySet().toArray(new String[types.size()]);
         DirectoryStream<Path> classes = Files.newDirectoryStream(root.resolve(crypto), "*.class");
@@ -200,6 +210,10 @@ public class JavaCardApiProcessor {
         }
         for (String proxy : interfaces.keySet()) {
             Files.delete(root.resolve(proxy + ".class"));
+        }
+        if (kem) {
+            // Merge after remapping the parameter and return types of getInstance().
+            proxyClass(buildDir, "com.licel.jcardsim.crypto.KEMProxy", "javacardx.crypto.kem.KEM", false);
         }
     }
 
