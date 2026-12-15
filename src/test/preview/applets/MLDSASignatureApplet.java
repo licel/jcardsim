@@ -57,15 +57,36 @@ public final class MLDSASignatureApplet extends Applet implements ExtendedLength
         short length = apdu.setIncomingAndReceive();
         if (length != apdu.getIncomingLength()) ISOException.throwIt(ISO7816.SW_WRONG_LENGTH);
         short offset = apdu.getOffsetCdata();
-        switch (buffer[ISO7816.OFFSET_INS]) {
+        byte ins = buffer[ISO7816.OFFSET_INS];
+        // For 0x34 and 0x36, P1-P2 gives the length of the context preceding the message.
+        if (ins == 0x34 || ins == 0x36) {
+            short contextLength = Util.getShort(buffer, ISO7816.OFFSET_P1);
+            if (contextLength < 0 || contextLength > length) ISOException.throwIt(ISO7816.SW_WRONG_LENGTH);
+            try {
+                if (ins == 0x34) {
+                    signature.init(priv, Signature.MODE_SIGN, buffer, offset, contextLength);
+                } else {
+                    signature.init(pub, Signature.MODE_VERIFY, buffer, offset, contextLength);
+                }
+            } catch (CryptoException e) {
+                ISOException.throwIt((short) (0x6A00 | e.getReason()));
+            }
+            offset += contextLength;
+            length -= contextLength;
+        }
+        switch (ins) {
             case 0x30:
                 signature.init(priv, Signature.MODE_SIGN);
+                // Fall through to the common signing operation.
+            case 0x34:
                 short written = signature.sign(buffer, offset, length, buffer, (short) 0);
                 apdu.setOutgoingAndSend((short) 0, written);
                 break;
             case 0x32:
-                // The command contains the input followed by the full signature.
                 signature.init(pub, Signature.MODE_VERIFY);
+                // Fall through to the common verification operation.
+            case 0x36:
+                // The command contains the input followed by the full signature.
                 short sigLength = signature.getLength();
                 if (length < sigLength) ISOException.throwIt(ISO7816.SW_WRONG_LENGTH);
                 short inputLength = (short) (length - sigLength);

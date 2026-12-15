@@ -244,6 +244,58 @@ public class PQCKeyFactoryAppletTest {
     }
 
     @Test
+    public void testMLDSAContextApplet() {
+        checkContext(NamedParameterSpec.ML_DSA_44, 2420);
+        checkContext(NamedParameterSpec.ML_DSA_65, 3309);
+        checkContext(NamedParameterSpec.ML_DSA_87, 4627);
+    }
+
+    private void checkContext(short name, int length) {
+        byte[] message = {0, 1, 2, 3, (byte) 0xff};
+        for (byte cipher : ML_DSA_CIPHERS) {
+            if (isExternalMu(cipher)) continue;
+            Simulator sim = installSignatureApplet(name, cipher, new byte[32]);
+            for (int n : new int[]{0, 1, 255}) {
+                byte[] input = new byte[n + message.length];
+                for (int i = 0; i < n; i++) input[i] = (byte) (i + 1);
+                System.arraycopy(message, 0, input, n, message.length);
+                ResponseAPDU signed = contextCommand(sim, 0x34, n, input, length);
+                assertEquals(0x9000, signed.getSW());
+                assertEquals(length, signed.getNr());
+                byte[] signature = signed.getData();
+                byte[] data = Arrays.copyOf(input, input.length + length);
+                System.arraycopy(signature, 0, data, input.length, length);
+                assertEquals(0x9000, contextCommand(sim, 0x36, n, data, 0).getSW());
+                assertEquals(n == 0 ? 0x9000 : ISO7816.SW_DATA_INVALID, verify(sim, message, signature));
+                if (n != 0) {
+                    // A context is not a prefix of the signed message.
+                    assertEquals(ISO7816.SW_DATA_INVALID, verify(sim, input, signature));
+                    data[n - 1] ^= 1;
+                    assertEquals(ISO7816.SW_DATA_INVALID, contextCommand(sim, 0x36, n, data, 0).getSW());
+                }
+            }
+        }
+    }
+
+    @Test
+    public void testMLDSAContextAppletErrors() {
+        for (byte cipher : ML_DSA_CIPHERS) {
+            Simulator sim = installSignatureApplet(NamedParameterSpec.ML_DSA_44, cipher, new byte[32]);
+            int n = isExternalMu(cipher) ? 1 : 256;
+            byte[] input = new byte[n + 64];
+            assertEquals(0x6A00 | CryptoException.ILLEGAL_VALUE, contextCommand(sim, 0x34, n, input, 2420).getSW());
+            assertEquals(0x6A00 | CryptoException.ILLEGAL_VALUE, contextCommand(sim, 0x36, n,
+                    new byte[input.length + 2420], 0).getSW());
+            assertEquals(ISO7816.SW_WRONG_LENGTH, contextCommand(sim, 0x34, 2, new byte[1], 2420).getSW());
+        }
+    }
+
+    private ResponseAPDU contextCommand(Simulator sim, int ins, int contextLength, byte[] data, int ne) {
+        CommandAPDU command = new CommandAPDU(0x80, ins, contextLength >> 8, contextLength & 0xff, data, ne);
+        return new ResponseAPDU(sim.transmitCommand(command.getBytes()));
+    }
+
+    @Test
     public void testJavaMLDSA44Applet() throws Exception {
         checkJavaSignatures("ML-DSA-44", NamedParameterSpec.ML_DSA_44, 2420);
     }

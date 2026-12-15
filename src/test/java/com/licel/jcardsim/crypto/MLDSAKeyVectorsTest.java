@@ -123,6 +123,12 @@ public class MLDSAKeyVectorsTest extends TestCase {
         } else {
             verifier.update(input, 0, input.length);
             valid = verifier.verifySignature(signature);
+            for (int i = 0; i < 2; i++) {
+                Signature card = MLDSASignatureImplTest.createSignature(i == 1);
+                card.init(pub, Signature.MODE_VERIFY, context, ZERO, (short) context.length);
+                assertEquals(r[8], Boolean.toString(card.verify(input, ZERO, (short) input.length,
+                        signature, ZERO, (short) signature.length)));
+            }
         }
         assertEquals(r[8], Boolean.toString(valid));
     }
