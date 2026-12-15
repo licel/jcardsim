@@ -16,6 +16,29 @@ The tests use both seed and expanded private key encodings. JUnit skips tests wh
 
 Maven supplies Bouncy Castle as a library. Leave `BC` unregistered as a JCA provider so the tests compare JCardSim with the JDK's own implementation.
 
+## Build JCardSim with the Java Card 3.2 Preview API
+
+Download and extract [Java Card Development Kit Tools 26.1](https://www.oracle.com/java/technologies/javacard-downloads.html). From the repository root, set `sdk` to the directory containing `lib/api_classic-preview.jar`.
+
+```sh
+sdk="/path/to/java_card_devkit_tools"
+mvn -Pjc-preview -Denv.JC_CLASSIC_HOME="$sdk" initialize
+mvn -Pjc-preview -Denv.JC_CLASSIC_HOME="$sdk" clean package
+```
+
+Run `initialize` once per SDK to install the Preview API JAR locally. For subsequent builds, run only the `clean package` command. It runs the full test suite, including the Preview applet tests, and builds `target/jcardsim-3.0.5-SNAPSHOT.jar`.
+
+If you already set `env.JC_CLASSIC_HOME` in Maven's `settings.xml`, omit the `sdk` assignment and both `-Denv.JC_CLASSIC_HOME` arguments.
+
+The Classic and Preview builds use the same filename. To verify the Preview build, check that this command lists both classes.
+
+```sh
+jar tf target/jcardsim-3.0.5-SNAPSHOT.jar \
+  javacardx/security/pqc/PQCKeyFactory.class javacardx/crypto/kem/KEM.class
+```
+
+If `JavaCardRemoteServerTest` fails on a local build, retry the package command with `-Djava.rmi.server.hostname=127.0.0.1`.
+
 ## Run the tests
 
 From the repository root, choose one build and replace the example path with your SDK directory. Run `initialize` once per SDK to install its API JAR in your local Maven repository.
