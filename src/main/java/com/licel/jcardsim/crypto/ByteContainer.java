@@ -1,5 +1,5 @@
 /*
- * Copyright 2011 Licel LLC.
+ * Copyright 2011-present Licel LLC.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -29,6 +29,8 @@ public final class ByteContainer {
     private byte[] data;
     private byte memoryType;
     private short length = 0;
+    // The active length must clear on the same event as the transient key bytes.
+    private short[] transientLength;
 
     /**
      * Construct <code>ByteContainer</code>
@@ -110,7 +112,7 @@ public final class ByteContainer {
             allocateData(length);
         }
         Util.arrayCopy(buff, offset, data, (short) 0, length);
-        this.length = length;
+        setLength(length);
     }
 
     /**
@@ -118,6 +120,7 @@ public final class ByteContainer {
      * @return BigInteger
      */
     public BigInteger getBigInteger() {
+        short length = getLength();
         if (length == 0) {
             CryptoException.throwIt(CryptoException.UNINITIALIZED_KEY);
         }
@@ -135,6 +138,7 @@ public final class ByteContainer {
      * @return plain byte array
      */
     public byte[] getBytes(byte event) {
+        short length = getLength();
         if (length == 0) {
             CryptoException.throwIt(CryptoException.UNINITIALIZED_KEY);
         }
@@ -150,6 +154,7 @@ public final class ByteContainer {
      * @return bytes copied
      */
     public short getBytes(byte[] dest, short offset) {
+        short length = getLength();
         if (length == 0) {
             CryptoException.throwIt(CryptoException.UNINITIALIZED_KEY);
         }
@@ -168,7 +173,7 @@ public final class ByteContainer {
         if (data != null) {
             Util.arrayFillNonAtomic(data, (short) 0, (short) data.length, (byte) 0);
         }
-        length = 0;
+        setLength((short) 0);
     }
 
     /**
@@ -176,16 +181,34 @@ public final class ByteContainer {
      * @return <code>true</code> if the container has been initialized
      */
     public boolean isInitialized() {
-        return length > 0;
+        return getLength() > 0;
+    }
+
+    private short getLength() {
+        return transientLength == null ? length : transientLength[0];
+    }
+
+    private void setLength(short value) {
+        if (transientLength == null) {
+            length = value;
+        } else {
+            transientLength[0] = value;
+        }
     }
 
 
     private void allocateData(short length) {
         switch (memoryType) {
             case JCSystem.MEMORY_TYPE_TRANSIENT_DESELECT:
+                if (transientLength == null) {
+                    transientLength = JCSystem.makeTransientShortArray((short) 1, JCSystem.CLEAR_ON_DESELECT);
+                }
                 data = JCSystem.makeTransientByteArray(length, JCSystem.CLEAR_ON_DESELECT);
                 break;
             case JCSystem.MEMORY_TYPE_TRANSIENT_RESET:
+                if (transientLength == null) {
+                    transientLength = JCSystem.makeTransientShortArray((short) 1, JCSystem.CLEAR_ON_RESET);
+                }
                 data = JCSystem.makeTransientByteArray(length, JCSystem.CLEAR_ON_RESET);
                 break;
             default:
