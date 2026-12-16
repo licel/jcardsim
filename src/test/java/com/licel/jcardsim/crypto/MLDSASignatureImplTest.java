@@ -90,6 +90,28 @@ public class MLDSASignatureImplTest extends TestCase {
         assertFalse(signature.verify(message, (short) 1, (short) 4, out, (short) 1, length));
     }
 
+    public void testSigningRandomnessAfterInit() {
+        KeyPair pair = generate(ParameterSet.ML_DSA_65);
+        Signature signature = createSignature();
+        byte[] message = {1, 2, 3, 4};
+        short length = (short) message.length;
+
+        signature.init(pair.getPrivate(), Signature.MODE_SIGN);
+        short size = signature.getLength();
+        byte[] first = new byte[size];
+        byte[] second = new byte[size];
+        assertEquals(size, signature.sign(message, ZERO, length, first, ZERO));
+
+        // Reinitialising the signer must not restart the same random sequence.
+        signature.init(pair.getPrivate(), Signature.MODE_SIGN);
+        assertEquals(size, signature.sign(message, ZERO, length, second, ZERO));
+
+        signature.init(pair.getPublic(), Signature.MODE_VERIFY);
+        assertTrue(signature.verify(message, ZERO, length, first, ZERO, size));
+        assertTrue(signature.verify(message, ZERO, length, second, ZERO, size));
+        assertFalse("Repeated ML-DSA signature after init", Arrays.equals(first, second));
+    }
+
     public void testExpandSeed() {
         checkExpandSeed(ParameterSet.ML_DSA_44, (short) 2420);
         checkExpandSeed(ParameterSet.ML_DSA_65, (short) 3309);

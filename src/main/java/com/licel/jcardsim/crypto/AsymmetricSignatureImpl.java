@@ -16,6 +16,7 @@
 package com.licel.jcardsim.crypto;
 
 import java.lang.reflect.Field;
+import java.security.SecureRandom;
 import javacard.framework.JCSystem;
 import javacard.framework.Util;
 import javacard.security.CryptoException;
@@ -351,6 +352,9 @@ public class AsymmetricSignatureImpl extends Signature implements SignatureMessa
         } else {
             ParametersWithRandom params;
             params = new ParametersWithRandom(((KeyWithParameters) theKey).getParameters(), new SecureRandomNullProvider());
+            if (engine instanceof MLDSASigner) {
+                params.getRandom().setSeed(SecureRandom.getSeed(32));
+            }
             engine.init(theMode == MODE_SIGN, params);
         }
         this.key = theKey;
