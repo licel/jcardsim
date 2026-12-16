@@ -48,23 +48,19 @@ assertEquals(0x9000, response.getSW());
 *Latest release 3.0.5*: https://github.com/licel/jcardsim/packages/1650016
 
 
-### What is the difference from Oracle Java Card Development Kit simulator?
+### One debugger for both sides of an APDU
 
-* **Implementation of javacard.security.***
+Set a breakpoint in [`HelloWorldApplet.sayHello()`](src/main/java/com/licel/jcardsim/samples/HelloWorldApplet.java) and run the [JUnit example above](src/test/java/com/licel/jcardsim/DocumentationCodeSamplesTest.java). When the test sends `00 01 00 00`, look at the call stack. You’ll see your test, `CardSimulator.transmitCommand()` and the applet’s `process()` method together.
 
-  One of the main differences is the implementation of `javacard.security.*`: the current version is analogous to an NXP JCOP 31/36k card. For example, in jCardSim we have support for on-card `KeyPair.ALG_EC_F2M/ALG_RSA_CRT` key generation. Oracle's simulator only supports `KeyPair.ALG_RSA` and `KeyPair.ALG_EC_FP`, which are not supported by real cards.
+We built JCardSim so you can **embed a Java Card runtime in your own Java applications and tools**. Your host code and applet run in the same JVM, so you can prototype and debug directly from compiled classes without a card reader or CAP conversion.
 
-* **Execution of Java Card applications without converting into CAP**
+* **Build your own test tools.** Use [`CardTerminalSimulator`](sitedocs/quick_start_guide_simulator_api.md) to simulate a reader for a `javax.smartcardio` application. Turn a failing APDU sequence into a JUnit regression test and run it on every build.
 
-  jCardSim can work with class files without any conversions. This allows us to simplify and accelerate the development and writing of unit tests.
+* **Automate functional and acceptance tests.** Check the response data and status word for each APDU, then verify a complete workflow. For example, increment the counter in [`PersistentApplet`](src/main/java/com/licel/jcardsim/samples/PersistentApplet.java), reset the simulated card and reselect the applet. The counter should retain its new value.
 
-* **Simulator API**
+* **Test cryptographic interoperability.** Use the [post-quantum cryptography (PQC) Preview](PQC-INTEROP.md) to test ML-DSA signatures and ML-KEM key establishment between your applet and a Java application.
 
-  jCardSim has a simple and usable API, which also allows you to work with the simulator using `javax.smartcardio.*`.
-
-* **Cross-platform**
-
-  jCardSim is completely written in Java and can therefore be used on all platforms which support Java (Windows, Linux, MacOS, etc).
+**How we use JCardSim at Licel.** We embed [specialised versions of JCardSim](https://licelus.com/products/jcardsim) in DexProtector’s runtime application protection engine and in CryptoModule, our white-box cryptography solution.
 
 ### How to help jCardSim?
 
