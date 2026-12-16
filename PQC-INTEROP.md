@@ -67,6 +67,27 @@ jar tf target/jcardsim-3.0.5-SNAPSHOT.jar \
 
 If `JavaCardRemoteServerTest` fails on a local build, retry the package command with `-Djava.rmi.server.hostname=127.0.0.1`.
 
+## Try ML-DSA contexts with a payment and a refund
+
+[PaymentContextApplet](src/test/preview/applets/PaymentContextApplet.java) generates an ML-DSA-65 key pair during installation. The test signs order 42 for £12.34 once with the `PAY` context. It then checks that same signature three times.
+
+| Order | Amount | Verification context | Status word |
+| --- | --- | --- | --- |
+| 42 | £12.34 | `PAY` | `90 00` |
+| 42 | £12.34 | `REFUND` | `69 84` |
+| 42 | £12.35 | `PAY` | `69 84` |
+
+Set a breakpoint at `signature.verify()` in `PaymentContextApplet.process()`. Only the context changes between the first two checks. The test also signs a refund and checks that it cannot be used as a payment.
+
+This test applet lets the caller choose the context. A payment application must choose the expected context for each operation, check authorisation and prevent replay.
+
+After initialising the Preview build, run this example in [PQCKeyFactoryAppletTest](src/test/preview/java/com/licel/jcardsim/crypto/PQCKeyFactoryAppletTest.java) with the same SDK path.
+
+```sh
+mvn -Pjc-preview -Denv.JC_CLASSIC_HOME="$sdk" \
+  -Dtest='PQCKeyFactoryAppletTest#testPaymentAndRefundContexts' clean test
+```
+
 ## Run the tests
 
 From the repository root, choose one build and replace the example path with your SDK directory. Run `initialize` once per SDK to install its API JAR in your local Maven repository.

@@ -73,11 +73,13 @@ public class PQCKeyFactoryAppletTest {
                 "-proc:none", "-source", "8", "-target", "8", "-Xlint:-options",
                 "-classpath", API.toString(), "-d", classes.toString(),
                 sources.resolve("FactoryApplet.java").toString(), sources.resolve("SeedApplet.java").toString(),
+                sources.resolve("PaymentContextApplet.java").toString(),
                 sources.resolve("MLDSASignatureApplet.java").toString(), sources.resolve("MLKEMApplet.java").toString()));
         ByteArrayOutputStream bytes = new ByteArrayOutputStream();
         try (JarOutputStream jar = new JarOutputStream(bytes)) {
             for (String name : new String[]{"preview/FactoryApplet.class", "preview/SeedApplet.class",
-                    "preview/MLDSASignatureApplet.class", "preview/MLKEMApplet.class"}) {
+                    "preview/PaymentContextApplet.class", "preview/MLDSASignatureApplet.class",
+                    "preview/MLKEMApplet.class"}) {
                 jar.putNextEntry(new JarEntry(name));
                 Files.copy(classes.resolve(name), jar);
                 jar.closeEntry();
@@ -306,6 +308,42 @@ public class PQCKeyFactoryAppletTest {
             signature[0] ^= 1;
             assertEquals(ISO7816.SW_DATA_INVALID, verify(sim, input, signature));
         }
+    }
+
+    @Test
+    public void testPaymentAndRefundContexts() {
+        Simulator sim = install("PaymentContextApplet");
+        final int pay = 0;
+        final int refund = 1;
+        // Order 42, amount 1,234 pence. Both values are four-byte big-endian integers.
+        byte[] order = {0, 0, 0, 42, 0, 0, 0x04, (byte) 0xD2};
+        byte[] payment = signOrder(sim, pay, order);
+
+        // Use the same signature for all three checks.
+        assertEquals(0x9000, verifyOrder(sim, pay, payment));
+        assertEquals(ISO7816.SW_DATA_INVALID, verifyOrder(sim, refund, payment));
+        payment[7]++; // Change only the amount to 1,235 pence.
+        assertEquals(ISO7816.SW_DATA_INVALID, verifyOrder(sim, pay, payment));
+
+        // A genuine refund must verify only as a refund.
+        byte[] signedRefund = signOrder(sim, refund, order);
+        assertEquals(0x9000, verifyOrder(sim, refund, signedRefund));
+        assertEquals(ISO7816.SW_DATA_INVALID, verifyOrder(sim, pay, signedRefund));
+    }
+
+    private byte[] signOrder(Simulator sim, int purpose, byte[] order) {
+        CommandAPDU command = new CommandAPDU(0x80, 0x50, purpose, 0, order, 3309);
+        ResponseAPDU signed = new ResponseAPDU(sim.transmitCommand(command.getBytes()));
+        assertEquals(0x9000, signed.getSW());
+        assertEquals(3309, signed.getNr());
+        byte[] data = Arrays.copyOf(order, order.length + signed.getNr());
+        System.arraycopy(signed.getData(), 0, data, order.length, signed.getNr());
+        return data;
+    }
+
+    private int verifyOrder(Simulator sim, int purpose, byte[] data) {
+        CommandAPDU verify = new CommandAPDU(0x80, 0x52, purpose, 0, data);
+        return new ResponseAPDU(sim.transmitCommand(verify.getBytes())).getSW();
     }
 
     @Test
