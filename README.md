@@ -48,13 +48,9 @@ assertEquals(0x9000, response.getSW());
 *Latest release 3.0.5*: https://github.com/licel/jcardsim/packages/1650016
 
 
-### Why we built JCardSim
+### Visibility into both sides of an APDU exchange
 
-We built JCardSim so you can **embed a Java Card runtime in your own applications and tools**. Give each test a fresh card with `new CardSimulator()`, or reuse the same card to follow an applet through installation, personalisation and everyday use.
-
-#### Visibility into both sides of an APDU exchange
-
-Your host application and applet run in the same JVM. You can inspect the command the host sends, follow the applet’s `process()` method and check the response the host receives. Load compiled classes directly, without CAP conversion or a physical card.
+Your host application and applet could run in the same JVM. You can inspect the command the host sends, follow the applet’s `process()` method and check the response the host receives. Load compiled classes directly, without CAP conversion or a physical card.
 
 Try it with the [JUnit example above](src/test/java/com/licel/jcardsim/DocumentationCodeSamplesTest.java). Set a breakpoint in [`HelloWorldApplet.sayHello()`](src/main/java/com/licel/jcardsim/samples/HelloWorldApplet.java) and send `00 01 00 00`. You’ll see the test and the applet on the same call stack. Back in the test, inspect the response data (`Hello world !`) and status word (`90 00`).
 
