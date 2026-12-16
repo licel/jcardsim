@@ -1,13 +1,13 @@
-jCardSim (Official repo of the [jCardSim](http://jcardsim.org) project)
+JCardSim (Official repo of the [JCardSim](http://jcardsim.org) project)
 ========
 
-### Congratulations! jCardSim has won [Duke's Choice 2013 Award](https://www.java.net/dukeschoice/2013)!
+### Congratulations! JCardSim has won [Duke's Choice 2013 Award](https://www.java.net/dukeschoice/2013)!
 
-![alt text](https://licelus.com/wp-content/uploads/DCA2013_Badge_Winner.jpg "jCardSim is a winner of Duke's Choice 2013")
+![alt text](https://licelus.com/wp-content/uploads/DCA2013_Badge_Winner.jpg "JCardSim is a winner of Duke's Choice 2013")
 
 **Please note** that we moved our code repository from Google Code to GitHub.
 
-jCardSim is an open source simulator for Java Card, v3.0.5:
+JCardSim is an open source simulator for Java Card, v3.0.5:
 
 * `javacard.framework.*`
 * `javacard.framework.security.*`
@@ -48,23 +48,31 @@ assertEquals(0x9000, response.getSW());
 *Latest release 3.0.5*: https://github.com/licel/jcardsim/packages/1650016
 
 
-### One debugger for both sides of an APDU
+### Why we built JCardSim
 
-Set a breakpoint in [`HelloWorldApplet.sayHello()`](src/main/java/com/licel/jcardsim/samples/HelloWorldApplet.java) and run the [JUnit example above](src/test/java/com/licel/jcardsim/DocumentationCodeSamplesTest.java). When the test sends `00 01 00 00`, look at the call stack. You’ll see your test, `CardSimulator.transmitCommand()` and the applet’s `process()` method together.
+We built JCardSim so you can **embed a Java Card runtime in your own applications and tools**. Give each test a fresh card with `new CardSimulator()`, or reuse the same card to follow an applet through installation, personalisation and everyday use.
 
-We built JCardSim so you can **embed a Java Card runtime in your own Java applications and tools**. Your host code and applet run in the same JVM, so you can prototype and debug directly from compiled classes without a card reader or CAP conversion.
+#### Visibility into both sides of an APDU exchange
 
-* **Build your own test tools.** Use [`CardTerminalSimulator`](sitedocs/quick_start_guide_simulator_api.md) to simulate a reader for a `javax.smartcardio` application. Turn a failing APDU sequence into a JUnit regression test and run it on every build.
+Your host application and applet run in the same JVM. You can inspect the command the host sends, follow the applet’s `process()` method and check the response the host receives. Load compiled classes directly, without CAP conversion or a physical card.
 
-* **Automate functional and acceptance tests.** Check the response data and status word for each APDU, then verify a complete workflow. For example, increment the counter in [`PersistentApplet`](src/main/java/com/licel/jcardsim/samples/PersistentApplet.java), reset the simulated card and reselect the applet. The counter should retain its new value.
+Try it with the [JUnit example above](src/test/java/com/licel/jcardsim/DocumentationCodeSamplesTest.java). Set a breakpoint in [`HelloWorldApplet.sayHello()`](src/main/java/com/licel/jcardsim/samples/HelloWorldApplet.java) and send `00 01 00 00`. You’ll see the test and the applet on the same call stack. Back in the test, inspect the response data (`Hello world !`) and status word (`90 00`).
 
-* **Test cryptographic interoperability.** Use the [post-quantum cryptography (PQC) Preview](PQC-INTEROP.md) to test ML-DSA signatures and ML-KEM key establishment between your applet and a Java application.
+#### Build your own test tools
 
-**How we use JCardSim at Licel.** We embed [specialised versions of JCardSim](https://licelus.com/products/jcardsim) in DexProtector’s runtime application protection engine and in CryptoModule, our white-box cryptography solution.
+Use [`CardTerminalSimulator`](sitedocs/quick_start_guide_simulator_api.md) to simulate a card reader for a `javax.smartcardio` application. Automate card insertion and removal, replay APDU sequences and run regression tests on every build.
 
-### How to help jCardSim?
+#### Automate functional and acceptance tests
 
-* Join the team of jCardSim developers.
+Check response data and status words against your applet specification. For example, increment the counter in [`PersistentApplet`](src/main/java/com/licel/jcardsim/samples/PersistentApplet.java), reset the simulated card and reselect the applet. The counter should retain its new value.
+
+#### Test cryptographic interoperability
+
+With the [post-quantum cryptography (PQC) Preview](PQC-INTEROP.md), sign a message with ML-DSA in your applet and verify it in Java, or do the reverse. You can also use ML-KEM to establish a shared secret between the two.
+
+### How to help JCardSim?
+
+* Join the team of JCardSim developers.
 * Try out [DexProtector](https://licelus.com/products/dexprotector). The product is designed for strong and robust protection of Android applications against reverse engineering and modification.
 * Licel has one more product you may be interested in - [Stringer Java Obfuscator](https://licelus.com/products/stringer). This tool provides all the features you need to comprehensively protect your Java applications.
 
