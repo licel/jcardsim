@@ -1,79 +1,132 @@
-JCardSim (Official repo of the [JCardSim](http://jcardsim.org) project)
-========
+# JCardSim
 
-### Congratulations! JCardSim has won [Duke's Choice 2013 Award](https://www.java.net/dukeschoice/2013)!
+[JCardSim](https://jcardsim.org/) is an open-source Java Card runtime simulator created by [Licel](https://licelus.com/). Embed it in a Java application or test suite and run your applets directly from compiled classes. You can prototype and debug without a physical card, a reader or CAP conversion.
 
-![alt text](https://licelus.com/wp-content/uploads/DCA2013_Badge_Winner.jpg "JCardSim is a winner of Duke's Choice 2013")
+JCardSim targets **Java Card 3.0.5 Classic Edition**. To try post-quantum cryptography (PQC) in your applets, [build from source with `jc-preview`](#java-card-32-pqc-preview). This enables selected Java Card 3.2 Preview APIs for ML-DSA signatures and ML-KEM key establishment.
 
-**Please note** that we moved our code repository from Google Code to GitHub.
+[Documentation](https://jcardsim.org/docs) · [Javadoc](https://jcardsim.org/docs/jcardsim-javadoc) · [3.0.5 snapshot on GitHub Packages](https://github.com/licel/jcardsim/packages/1650016) · [Build from source](#build-from-source) · [Support](https://jcardsim.org/support)
 
-JCardSim is an open source simulator for Java Card, v3.0.5:
+| Feature | Classic build | PQC Preview build |
+| --- | --- | --- |
+| Java Card API | 3.0.5 Classic Edition | 3.2 with selected Preview APIs |
+| ML-DSA | Internal testing only | Available to applets |
+| ML-KEM | Internal testing only | Available to applets |
+| Java interoperability tests | Yes | Yes |
+| Maven profile | Default | `jc-preview` |
+| CAP conversion required | No | No |
 
-* `javacard.framework.*`
-* `javacard.framework.security.*`
-* `javacardx.crypto.*`
+## Visibility into both sides of an APDU exchange
 
-Key Features:
+Your host application and applet could run in the same JVM. You can inspect the command the host sends, follow the applet’s `process()` method and check the response the host receives.
 
-* Rapid application prototyping
-* Simplifies unit testing (5 lines of code)
+The following JUnit test installs [`HelloWorldApplet`](src/main/java/com/licel/jcardsim/samples/HelloWorldApplet.java), selects it and checks its reply. Save it as `HelloWorldAppletTest.java` and add JCardSim and JUnit 4 to the classpath.
 
 ```java
-// 1. create simulator
-CardSimulator simulator = new CardSimulator();
+import com.licel.jcardsim.samples.HelloWorldApplet;
+import com.licel.jcardsim.smartcardio.CardSimulator;
+import com.licel.jcardsim.utils.AIDUtil;
+import javacard.framework.AID;
+import junit.framework.TestCase;
 
-// 2. install applet
-AID appletAID = AIDUtil.create("F000000001");
-simulator.installApplet(appletAID, HelloWorldApplet.class);
+import java.nio.charset.StandardCharsets;
+import javax.smartcardio.CommandAPDU;
+import javax.smartcardio.ResponseAPDU;
 
-// 3. select applet
-simulator.selectApplet(appletAID);
+public class HelloWorldAppletTest extends TestCase {
+    public void testSayHello() {
+        CardSimulator simulator = new CardSimulator();
+        AID appletAID = AIDUtil.create("F000000001");
+        simulator.installApplet(appletAID, HelloWorldApplet.class);
+        assertTrue(simulator.selectApplet(appletAID));
 
-// 4. send APDU
-CommandAPDU commandAPDU = new CommandAPDU(0x00, 0x01, 0x00, 0x00);
-ResponseAPDU response = simulator.transmitCommand(commandAPDU);
+        CommandAPDU command = new CommandAPDU(0x00, 0x01, 0x00, 0x00);
+        ResponseAPDU response = simulator.transmitCommand(command);
 
-// 5. check response
-assertEquals(0x9000, response.getSW());
+        assertEquals(0x9000, response.getSW());
+        assertEquals("Hello world !", new String(response.getData(), StandardCharsets.US_ASCII));
+    }
+}
 ```
 
-* Emulation of Java Card Terminal, ability to use `javax.smartcardio`
-* APDU scripting (scripts are compatible with `apdutool` from Java Card Development Kit)
-* Simplifies verification tests creation (Common Criteria)
+Set a breakpoint in `HelloWorldApplet.sayHello()` and run the test in your IDE’s debugger. When the host sends `00 01 00 00`, you’ll see the test and the applet on the same call stack. Step back into the test to inspect the response data (`Hello world !`) and status word (`90 00`).
 
-*JavaDoc*: https://github.com/licel/jcardsim/tree/master/javadoc
+### Build your own test tools
 
-  (Javadoc rendered: https://jcardsim.org/jcardsim/)
+Use [`CardTerminalSimulator`](sitedocs/quick_start_guide_simulator_api.md) to simulate a card reader for a `javax.smartcardio` application. Automate card insertion and removal, replay APDU sequences and run regression tests on every build. You can also run APDU scripts from the command line with [`APDUScriptTool`](src/main/java/com/licel/jcardsim/utils/APDUScriptTool.java).
 
-*Latest release 3.0.5*: https://github.com/licel/jcardsim/packages/1650016
+### Automate functional and acceptance tests
 
+Check response data and status words against your applet specification. For example, increment the counter in [`PersistentApplet`](src/main/java/com/licel/jcardsim/samples/PersistentApplet.java), reset the simulated card and reselect the applet. The counter should retain its new value. You can use the same approach to prepare verification tests for a Common Criteria evaluation.
 
-### Visibility into both sides of an APDU exchange
+Explore the [JUnit examples](src/test/java/com/licel/jcardsim/DocumentationCodeSamplesTest.java) and [sample applets](src/main/java/com/licel/jcardsim/samples). Validate your applet on its intended card, secure element or production runtime before deployment.
 
-Your host application and applet could run in the same JVM. You can inspect the command the host sends, follow the applet’s `process()` method and check the response the host receives. Load compiled classes directly, without CAP conversion or a physical card.
+## Java Card support
 
-Try it with the [JUnit example above](src/test/java/com/licel/jcardsim/DocumentationCodeSamplesTest.java). Set a breakpoint in [`HelloWorldApplet.sayHello()`](src/main/java/com/licel/jcardsim/samples/HelloWorldApplet.java) and send `00 01 00 00`. You’ll see the test and the applet on the same call stack. Back in the test, inspect the response data (`Hello world !`) and status word (`90 00`).
+| Package | Functionality |
+| --- | --- |
+| `javacard.framework` | Applet lifecycle, APDU processing, PIN handling, memory management, utilities and sensitive arrays |
+| `javacard.security` | Keys, key generation, signatures, digests, key agreement, checksums and random data. The Preview build adds ML-DSA signatures with optional context. |
+| `javacardx.crypto` | Symmetric, asymmetric and authenticated encryption |
+| `javacardx.apdu` | Extended-length APDUs through the `ExtendedLength` interface |
+| `javacardx.security.pqc` (Preview) | ML-DSA and ML-KEM key creation, generation, encoding and seed expansion |
+| `javacardx.crypto.kem` (Preview) | ML-KEM encapsulation and decapsulation |
 
-#### Build your own test tools
+### JCardSim GP
 
-Use [`CardTerminalSimulator`](sitedocs/quick_start_guide_simulator_api.md) to simulate a card reader for a `javax.smartcardio` application. Automate card insertion and removal, replay APDU sequences and run regression tests on every build.
+[JCardSim GP](https://jcardsim.org/jcardsim-gp) is an optional commercial module for testing applets that use GlobalPlatform APIs and the GlobalPlatform registry. It supports the **SCP02**, **SCP03** and **SCP11a** secure channel protocols.
 
-#### Automate functional and acceptance tests
+An active GP licence includes [Base Support](https://jcardsim.org/jcardsim-gp#support-and-maintenance). Licel aims to provide an initial technical response within **eight business hours** for requests that include enough information to begin an assessment.
 
-Check response data and status words against your applet specification. For example, increment the counter in [`PersistentApplet`](src/main/java/com/licel/jcardsim/samples/PersistentApplet.java), reset the simulated card and reselect the applet. The counter should retain its new value.
+### Test cryptographic interoperability
 
-#### Test cryptographic interoperability
+The [PQC Preview](https://jcardsim.org/blogs/post-quantum-cryptography-in-jcardsim) supports all six ML-DSA and ML-KEM parameter sets.
 
-With the [post-quantum cryptography (PQC) Preview](PQC-INTEROP.md), sign a message with ML-DSA in your applet and verify it in Java, or do the reverse. You can also use ML-KEM to establish a shared secret between the two.
+- [Sign a message in your applet](src/test/preview/applets/MLDSASignatureApplet.java) and verify it in Java, or reverse the roles. Choose **ML-DSA-44**, **ML-DSA-65** or **ML-DSA-87**.
+- [Establish a shared secret](src/test/preview/applets/MLKEMApplet.java) between your applet and a Java application using **ML-KEM-512**, **ML-KEM-768** or **ML-KEM-1024**.
 
-### How to help JCardSim?
+Both builds use the same PQC implementation and can run the NIST test vectors and Java interoperability tests. The Classic build keeps the PQC interfaces internal. The `jc-preview` Maven profile exposes the Preview APIs to applets and adds the [Preview applet tests](src/test/preview/java/com/licel/jcardsim/crypto).
 
-* Join the team of JCardSim developers.
-* Try out [DexProtector](https://licelus.com/products/dexprotector). The product is designed for strong and robust protection of Android applications against reverse engineering and modification.
-* Licel has one more product you may be interested in - [Stringer Java Obfuscator](https://licelus.com/products/stringer). This tool provides all the features you need to comprehensively protect your Java applications.
+## Build from source
 
-**License**: [Apache License 2.0](http://www.apache.org/licenses/LICENSE-2.0)
+Check which JDK Maven uses with `mvn -version`. To run all 12 Java interoperability tests, use JDK 21.0.13 or a later Java 21 update. The [PQC interoperability guide](PQC-INTEROP.md) lists other compatible JDK versions and explains how to run individual tests.
 
-**Third-party libraries**: [Legion of the Bouncy Castle Java](http://www.bouncycastle.org/java.html)
+```sh
+git clone https://github.com/licel/jcardsim.git
+cd jcardsim
+```
 
-**Trademarks**: Oracle, Java and Java Card are trademarks of Oracle Corporation.
+Choose a build below and replace the example SDK path with your own. Run `initialize` once per SDK to install its API JAR in your local Maven repository. For subsequent builds, run only the `clean package` command.
+
+### Java Card 3.0.5 Classic Edition
+
+Set `sdk` to the Java Card 3.0.5 development kit directory containing `lib/api_classic.jar`.
+
+```sh
+sdk="/path/to/javacard-3.0.5"
+mvn -Denv.JC_CLASSIC_HOME="$sdk" initialize
+mvn -Denv.JC_CLASSIC_HOME="$sdk" clean package
+```
+
+### Java Card 3.2 PQC Preview
+
+Download and extract [Java Card Development Kit Tools 26.1](https://www.oracle.com/java/technologies/javacard-downloads.html). Set `sdk` to the directory containing `lib/api_classic-preview.jar`.
+
+```sh
+sdk="/path/to/java_card_devkit_tools"
+mvn -Pjc-preview -Denv.JC_CLASSIC_HOME="$sdk" initialize
+mvn -Pjc-preview -Denv.JC_CLASSIC_HOME="$sdk" clean package
+```
+
+Both builds run the tests and produce `target/jcardsim-3.0.5-SNAPSHOT.jar`. Switching profiles replaces that file. The [PQC guide](PQC-INTEROP.md#build-jcardsim-with-the-java-card-32-preview-api) shows how to check which API the JAR contains.
+
+## Contributing
+
+We welcome bug reports, regression tests, sample applets and implementation improvements. Read the [contributing guide](https://jcardsim.org/docs/contributing-to-jcardsim) and check the [open issues](https://github.com/licel/jcardsim/issues). For suspected vulnerabilities, follow the [private reporting instructions](https://jcardsim.org/docs/contributing-to-jcardsim#security-reports).
+
+## Licence and acknowledgements
+
+JCardSim is distributed under the [Apache License 2.0](https://www.apache.org/licenses/LICENSE-2.0). See [NOTICE](NOTICE) for the Bouncy Castle licence and [About JCardSim](https://jcardsim.org/about) for project history and acknowledgements.
+
+JCardSim received a [Duke’s Choice Award in 2013](https://jcardsim.org/blogs/the-open-source-java-card-simulator-that-won-a-duke-s-choice-award).
+
+Oracle, Java and Java Card are trademarks of Oracle Corporation. GlobalPlatform is a trademark of GlobalPlatform, Inc.
