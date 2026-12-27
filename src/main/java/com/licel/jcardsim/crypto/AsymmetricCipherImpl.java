@@ -1,5 +1,5 @@
 /*
- * Copyright 2011 Licel LLC.
+ * Copyright 2011-present Licel LLC.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -136,7 +136,7 @@ public class AsymmetricCipherImpl extends Cipher {
         if (inLength > (buffer.length - bufferPos)) {
             CryptoException.throwIt(CryptoException.ILLEGAL_USE);
         }
-        bufferPos = (short) (bufferPos + Util.arrayCopyNonAtomic(inBuff, inOffset, buffer, bufferPos, inLength));
+        bufferPos = Util.arrayCopyNonAtomic(inBuff, inOffset, buffer, bufferPos, inLength);
         return bufferPos;
     }
     public byte getPaddingAlgorithm() {

@@ -1,5 +1,5 @@
 /*
- * Copyright 2011 Licel LLC.
+ * Copyright 2011-present Licel LLC.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -299,6 +299,28 @@ public class AsymmetricCipherImplTest extends TestCase {
         cipher.doFinal(encryptedMsg, (short) 0, (short) encryptedMsg.length, decryptedMsg, (short) 0);
 
         assertEquals(true, Arrays.areEqual(msg, decryptedMsg));
+    }
+
+    public void testRSAUpdateMultipleChunks() {
+        KeyPair kp = new KeyPair(KeyPair.ALG_RSA, KeyBuilder.LENGTH_RSA_1024);
+        kp.genKeyPair();
+        Cipher cipher = Cipher.getInstance(Cipher.ALG_RSA_PKCS1, false);
+        byte[] encrypted = new byte[KeyBuilder.LENGTH_RSA_1024 / Byte.SIZE];
+        byte[] msg = new byte[encrypted.length - 11]; // Maximum PKCS#1 message length
+        for (int i = 0; i < msg.length; i++) {
+            msg[i] = (byte) (i + 1);
+        }
+
+        cipher.init(kp.getPublic(), Cipher.MODE_ENCRYPT);
+        cipher.update(msg, (short) 0, (short) 10, encrypted, (short) 0);
+        cipher.update(msg, (short) 10, (short) 10, encrypted, (short) 0);
+        short len = cipher.doFinal(msg, (short) 20, (short) (msg.length - 20), encrypted, (short) 0);
+        assertEquals(encrypted.length, len);
+
+        cipher.init(kp.getPrivate(), Cipher.MODE_DECRYPT);
+        byte[] decrypted = new byte[msg.length];
+        assertEquals(msg.length, cipher.doFinal(encrypted, (short) 0, len, decrypted, (short) 0));
+        assertTrue(Arrays.areEqual(msg, decrypted));
     }
 
     public void testRegression_CipherDoFinal_bufferPosNotReset() throws Exception {
