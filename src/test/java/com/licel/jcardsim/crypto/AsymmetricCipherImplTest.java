@@ -312,14 +312,22 @@ public class AsymmetricCipherImplTest extends TestCase {
         }
 
         cipher.init(kp.getPublic(), Cipher.MODE_ENCRYPT);
-        cipher.update(msg, (short) 0, (short) 10, encrypted, (short) 0);
-        cipher.update(msg, (short) 10, (short) 10, encrypted, (short) 0);
+        Arrays.fill(encrypted, (byte) 0x5A);
+        byte[] beforeUpdate = Arrays.clone(encrypted);
+        assertEquals(0, cipher.update(msg, (short) 0, (short) 10, encrypted, (short) 0));
+        assertTrue(Arrays.areEqual(beforeUpdate, encrypted));
+        assertEquals(0, cipher.update(msg, (short) 10, (short) 10, encrypted, (short) 0));
+        assertTrue(Arrays.areEqual(beforeUpdate, encrypted));
         short len = cipher.doFinal(msg, (short) 20, (short) (msg.length - 20), encrypted, (short) 0);
         assertEquals(encrypted.length, len);
 
         cipher.init(kp.getPrivate(), Cipher.MODE_DECRYPT);
         byte[] decrypted = new byte[msg.length];
-        assertEquals(msg.length, cipher.doFinal(encrypted, (short) 0, len, decrypted, (short) 0));
+        Arrays.fill(decrypted, (byte) 0x5A);
+        beforeUpdate = Arrays.clone(decrypted);
+        assertEquals(0, cipher.update(encrypted, (short) 0, len, decrypted, (short) 0));
+        assertTrue(Arrays.areEqual(beforeUpdate, decrypted));
+        assertEquals(msg.length, cipher.doFinal(encrypted, (short) 0, (short) 0, decrypted, (short) 0));
         assertTrue(Arrays.areEqual(msg, decrypted));
     }
 

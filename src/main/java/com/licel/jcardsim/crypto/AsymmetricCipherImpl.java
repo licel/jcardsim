@@ -137,7 +137,9 @@ public class AsymmetricCipherImpl extends Cipher {
             CryptoException.throwIt(CryptoException.ILLEGAL_USE);
         }
         bufferPos = Util.arrayCopyNonAtomic(inBuff, inOffset, buffer, bufferPos, inLength);
-        return bufferPos;
+        // No output is produced until doFinal().
+        // Java Card 3.2 explicitly requires returning 0 for asymmetric operations.
+        return 0;
     }
     public byte getPaddingAlgorithm() {
         throw new UnsupportedOperationException("Not supported yet.");
