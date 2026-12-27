@@ -1,5 +1,5 @@
 /*
- * Copyright 2011 Licel LLC.
+ * Copyright 2011-present Licel LLC.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -52,6 +52,11 @@ public class CRC32 extends Checksum {
 
     public short doFinal(byte inBuff[], short inOffset, short inLength, byte outBuff[], short outOffset) {
         update(inBuff, inOffset, inLength);
+        // Reflect the checksum only after processing the last chunk.
+        short fcs_h = Util.getShort(crc32, (short) 0);
+        short fcs_l = Util.getShort(crc32, (short) 2);
+        Util.setShort(crc32, (short) 2, reflect16(fcs_h));
+        Util.setShort(crc32, (short) 0, reflect16(fcs_l));
         for (short i = 0; i < 4; i++) {
             crc32[i] ^= 0xff;
         }
@@ -104,8 +109,8 @@ public class CRC32 extends Checksum {
 
         }
 
-        Util.setShort(crc32, (short) 2, reflect16(fcs_h));
-        Util.setShort(crc32, (short) 0, reflect16(fcs_l));
+        Util.setShort(crc32, (short) 0, fcs_h);
+        Util.setShort(crc32, (short) 2, fcs_l);
     }
 
     private byte reflect8(byte input){
